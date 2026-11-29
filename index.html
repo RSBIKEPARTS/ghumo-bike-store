@@ -407,47 +407,75 @@
         <button type="button" onclick="closeRlsHelpModal()" class="text-gray-400 font-bold">✕</button>
       </div>
       <p class="text-xs text-gray-300 leading-relaxed">
-        Run this SQL once in Supabase <b>SQL Editor</b> so customers can browse products &amp; submit orders while only logged-in Admin (<b>authenticated</b>) can edit parts or read customer records:
+        Run this SQL once in Supabase <b>SQL Editor</b> so customers can view visible products &amp; submit orders while ONLY the store owner Admin UID (<code>c7cf83d7-9a2f-4dc7-b593-763983ada97b</code>) has full admin control:
       </p>
-      <pre id="rlsSqlText" class="bg-black border border-gray-700 rounded-xl p-3 text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap select-all max-h-60 overflow-y-auto">CREATE UNIQUE INDEX IF NOT EXISTS customers_mobile_number_key ON public.customers (mobile_number);
+      <pre id="rlsSqlText" class="bg-black border border-gray-700 rounded-xl p-3 text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap select-all max-h-60 overflow-y-auto">-- GHUMO BIKE STORE — STRICT SINGLE-ADMIN UID RLS
+CREATE UNIQUE INDEX IF NOT EXISTS customers_mobile_number_key ON public.customers (mobile_number);
 
--- 1. PRODUCT: Public read, Admin (authenticated) write/delete only
+DO $$
+DECLARE pol RECORD;
+BEGIN
+  FOR pol IN
+    SELECT tablename, policyname FROM pg_policies
+    WHERE schemaname = 'public' AND tablename IN ('product', 'customers', 'customer_orders')
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol.policyname, pol.tablename);
+  END LOOP;
+END $$;
+
 ALTER TABLE public.product ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow all on product" ON public.product;
-DROP POLICY IF EXISTS "Public read products" ON public.product;
-DROP POLICY IF EXISTS "Admin manage products" ON public.product;
-CREATE POLICY "Public read products" ON public.product FOR SELECT TO anon, authenticated USING (true);
-CREATE POLICY "Admin manage products" ON public.product FOR ALL TO authenticated USING (true) WITH CHECK (true);
-GRANT SELECT ON TABLE public.product TO anon;
-GRANT ALL ON TABLE public.product TO authenticated;
-
--- 2. CUSTOMERS: Checkout upsert allowed, Admin-only read/delete (protects PII)
 ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow all on customers" ON public.customers;
-DROP POLICY IF EXISTS "Checkout insert customers" ON public.customers;
-DROP POLICY IF EXISTS "Checkout update customers" ON public.customers;
-DROP POLICY IF EXISTS "Admin read customers" ON public.customers;
-DROP POLICY IF EXISTS "Admin delete customers" ON public.customers;
-CREATE POLICY "Checkout insert customers" ON public.customers FOR INSERT TO anon, authenticated WITH CHECK (true);
-CREATE POLICY "Checkout update customers" ON public.customers FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
-CREATE POLICY "Admin read customers" ON public.customers FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Admin delete customers" ON public.customers FOR DELETE TO authenticated USING (true);
-GRANT INSERT, UPDATE ON TABLE public.customers TO anon;
-GRANT ALL ON TABLE public.customers TO authenticated;
-
--- 3. CUSTOMER_ORDERS: Checkout insert allowed, Admin-only read/manage
 ALTER TABLE public.customer_orders ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow all on customer_orders" ON public.customer_orders;
-DROP POLICY IF EXISTS "Checkout insert orders" ON public.customer_orders;
-DROP POLICY IF EXISTS "Admin manage orders" ON public.customer_orders;
-CREATE POLICY "Checkout insert orders" ON public.customer_orders FOR INSERT TO anon, authenticated WITH CHECK (true);
-CREATE POLICY "Admin manage orders" ON public.customer_orders FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Admin update orders" ON public.customer_orders FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
-CREATE POLICY "Admin delete orders" ON public.customer_orders FOR DELETE TO authenticated USING (true);
-GRANT INSERT ON TABLE public.customer_orders TO anon;
-GRANT ALL ON TABLE public.customer_orders TO authenticated;
 
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</pre>
+REVOKE ALL ON TABLE public.product FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.customers FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.customer_orders FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT ON TABLE public.product TO anon;
+GRANT INSERT ON TABLE public.customers TO anon;
+GRANT INSERT ON TABLE public.customer_orders TO anon;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.product TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.customers TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.customer_orders TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+
+-- 1. PRODUCT
+CREATE POLICY "product_anon_select_visible" ON public.product FOR SELECT TO anon USING (visible = true);
+CREATE POLICY "product_owner_select" ON public.product FOR SELECT TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "product_owner_insert" ON public.product FOR INSERT TO authenticated WITH CHECK (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "product_owner_update" ON public.product FOR UPDATE TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid) WITH CHECK (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "product_owner_delete" ON public.product FOR DELETE TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+
+-- 2. CUSTOMERS
+CREATE POLICY "customers_anon_insert_only" ON public.customers FOR INSERT TO anon WITH CHECK (
+  char_length(trim(coalesce(customer_name, ''))) BETWEEN 1 AND 120
+  AND mobile_number ~ '^[6-9][0-9]{9}$'
+  AND char_length(trim(coalesce(shop_name_or_number, ''))) BETWEEN 1 AND 160
+  AND char_length(trim(coalesce(full_address, ''))) BETWEEN 1 AND 300
+  AND char_length(trim(coalesce(area_locality, ''))) BETWEEN 1 AND 120
+  AND pin_code ~ '^[0-9]{6}$'
+);
+CREATE POLICY "customers_owner_select" ON public.customers FOR SELECT TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "customers_owner_insert" ON public.customers FOR INSERT TO authenticated WITH CHECK (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "customers_owner_update" ON public.customers FOR UPDATE TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid) WITH CHECK (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "customers_owner_delete" ON public.customers FOR DELETE TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+
+-- 3. CUSTOMER_ORDERS
+CREATE POLICY "customer_orders_anon_insert_only" ON public.customer_orders FOR INSERT TO anon WITH CHECK (
+  char_length(trim(coalesce(customer_name, ''))) BETWEEN 1 AND 120
+  AND mobile_number ~ '^[6-9][0-9]{9}$'
+  AND char_length(trim(coalesce(shop_name_or_number, ''))) BETWEEN 1 AND 160
+  AND char_length(trim(coalesce(full_address, ''))) BETWEEN 1 AND 300
+  AND char_length(trim(coalesce(area_locality, ''))) BETWEEN 1 AND 120
+  AND pin_code ~ '^[0-9]{6}$'
+  AND items IS NOT NULL
+  AND coalesce(total_amount, 0) > 0
+);
+CREATE POLICY "customer_orders_owner_select" ON public.customer_orders FOR SELECT TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "customer_orders_owner_insert" ON public.customer_orders FOR INSERT TO authenticated WITH CHECK (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "customer_orders_owner_update" ON public.customer_orders FOR UPDATE TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid) WITH CHECK (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);
+CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELETE TO authenticated USING (auth.uid() = 'c7cf83d7-9a2f-4dc7-b593-763983ada97b'::uuid);</pre>
       <div class="flex items-center gap-2">
         <button type="button" onclick="copyRlsSql()" class="flex-1 bg-emerald-600 text-white text-xs font-extrabold py-2.5 rounded-xl">Copy SQL</button>
         <button type="button" onclick="closeRlsHelpModal()" class="px-4 bg-white/10 text-white text-xs font-bold py-2.5 rounded-xl">Close</button>
@@ -465,9 +493,20 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
     const SUPABASE_KEY = "sb_publishable_Jbufem4GtNHrwvjnrAV7YA_AP9RXOG-";
     const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
     const PHOTO_BUCKET = "part-photos";
+    const ADMIN_UID = "c7cf83d7-9a2f-4dc7-b593-763983ada97b";
+    const UNAUTHORIZED_ADMIN_MSG = "Unauthorized account. Admin access is restricted to the store owner.";
 
     const WA_NUM = "9625489457";
     const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+    let handlingUnauthorizedSignOut = false;
+
+    function isAuthorizedAdminSession(session) {
+      return Boolean(session?.user?.id && session.user.id === ADMIN_UID);
+    }
+
+    function isAuthorizedAdminUser(user) {
+      return Boolean(user?.id && user.id === ADMIN_UID);
+    }
 
     function sanitizeImageUrl(url) {
       const raw = String(url || "").trim();
@@ -738,13 +777,69 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
       }
     }
 
+    function loadCartOrderStorage(currentCart) {
+      const validKeys = new Set(Object.keys(currentCart || {}));
+      const ordered = [];
+      const seen = new Set();
+      try {
+        const raw = localStorage.getItem("gbs_cart_order");
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          parsed.forEach(k => {
+            const sk = String(k);
+            if (validKeys.has(sk) && !seen.has(sk)) {
+              seen.add(sk);
+              ordered.push(sk);
+            }
+          });
+        }
+      } catch (err) {}
+      validKeys.forEach(sk => {
+        if (!seen.has(sk)) {
+          seen.add(sk);
+          ordered.push(sk);
+        }
+      });
+      return ordered;
+    }
+
     function saveCartStorage() {
+      cartOrder = (Array.isArray(cartOrder) ? cartOrder : []).filter(k => (Math.floor(Number(cart[String(k)])) || 0) > 0);
+      Object.keys(cart).forEach(k => {
+        const sk = String(k);
+        if ((Math.floor(Number(cart[sk])) || 0) > 0 && !cartOrder.includes(sk)) {
+          cartOrder.push(sk);
+        }
+      });
       try {
         localStorage.setItem("gbs_cart", JSON.stringify(cart));
+        localStorage.setItem("gbs_cart_order", JSON.stringify(cartOrder));
       } catch (err) {}
     }
 
-    let activeCat = "All Items", query = "", view = "cards", cart = loadCartStorage(), photoId = null;
+    function getOrderedCartEntries() {
+      const entries = [];
+      const seen = new Set();
+      (Array.isArray(cartOrder) ? cartOrder : []).forEach(k => {
+        const sk = String(k);
+        const qty = Math.floor(Number(cart[sk])) || 0;
+        if (qty > 0 && !seen.has(sk)) {
+          seen.add(sk);
+          entries.push([sk, qty]);
+        }
+      });
+      Object.entries(cart).forEach(([k, v]) => {
+        const sk = String(k);
+        const qty = Math.floor(Number(v)) || 0;
+        if (qty > 0 && !seen.has(sk)) {
+          seen.add(sk);
+          entries.push([sk, qty]);
+        }
+      });
+      return entries;
+    }
+
+    let activeCat = "All Items", query = "", view = "cards", cart = loadCartStorage(), cartOrder = loadCartOrderStorage(cart), photoId = null;
     let pendingDeleteId = null;
     let singleCheckoutItemId = null;
     let pendingFormPhotoBlob = null;
@@ -788,26 +883,60 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
       try { localStorage.setItem("gbs_cloud_initialized", "1"); } catch (err) {}
     }
 
-    // SUPABASE AUTH SESSION GUARD FOR ADMIN WRITE/DELETE/CRM ACTIONS
+    // SUPABASE AUTH SESSION GUARD FOR STRICT SINGLE-ADMIN UID
+    function resetAdminUIState() {
+      isAdmin = false;
+      adminUser = null;
+      adminTab = "products";
+      crmOrders = [];
+      crmCustomers = [];
+      crmLoaded = false;
+      try { sessionStorage.removeItem("gbs_admin"); } catch (err) {}
+      closePartForm();
+      closeDeleteModal();
+      closeRlsHelpModal();
+    }
+
+    async function rejectUnauthorizedAccount({ showLoginErr = false, showToastMsg = true } = {}) {
+      resetAdminUIState();
+      handlingUnauthorizedSignOut = true;
+      try {
+        if (sb && sb.auth) {
+          await sb.auth.signOut();
+        }
+      } catch (err) {
+        console.warn("Unauthorized signOut warning:", err);
+      } finally {
+        handlingUnauthorizedSignOut = false;
+      }
+      renderAll();
+      if (showLoginErr) {
+        const errEl = document.getElementById("loginErr");
+        if (errEl) {
+          errEl.textContent = UNAUTHORIZED_ADMIN_MSG;
+          errEl.classList.remove("hidden");
+        }
+      }
+      if (showToastMsg) {
+        showToast(UNAUTHORIZED_ADMIN_MSG, 4200, true);
+      }
+    }
+
     async function requireAdminSession() {
-      if (!sb) {
+      if (!sb || !sb.auth) {
         showToast("Supabase not connected", 2600, true);
         return false;
       }
       try {
         const { data, error } = await sb.auth.getSession();
         if (error || !data?.session?.user) {
-          isAdmin = false;
-          adminUser = null;
-          adminTab = "products";
-          crmOrders = [];
-          crmCustomers = [];
-          crmLoaded = false;
-          closePartForm();
-          closeDeleteModal();
-          closeRlsHelpModal();
+          resetAdminUIState();
           renderAll();
           showToast("Admin session required. Please sign in.", 3200, true);
+          return false;
+        }
+        if (!isAuthorizedAdminSession(data.session)) {
+          await rejectUnauthorizedAccount({ showToastMsg: true });
           return false;
         }
         adminUser = data.session.user;
@@ -825,35 +954,41 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
       if (!sb || !sb.auth) return;
       try {
         const { data } = await sb.auth.getSession();
-        if (data?.session?.user) {
+        if (isAuthorizedAdminSession(data?.session)) {
           adminUser = data.session.user;
           isAdmin = true;
           renderAll();
+          loadProductsFromSupabase();
+        } else if (data?.session?.user) {
+          await rejectUnauthorizedAccount({ showToastMsg: true });
         }
       } catch (err) {
         console.warn("Auth session restore warning:", err);
       }
       sb.auth.onAuthStateChange((_event, session) => {
-        const nextAdmin = Boolean(session && session.user);
-        adminUser = session?.user || null;
+        if (session?.user && !isAuthorizedAdminSession(session)) {
+          if (!handlingUnauthorizedSignOut) {
+            rejectUnauthorizedAccount({ showToastMsg: true });
+          } else {
+            resetAdminUIState();
+            renderAll();
+          }
+          return;
+        }
+        const nextAdmin = isAuthorizedAdminSession(session);
+        adminUser = nextAdmin ? session.user : null;
         if (isAdmin !== nextAdmin) {
           isAdmin = nextAdmin;
           if (!isAdmin) {
-            adminTab = "products";
-            crmOrders = [];
-            crmCustomers = [];
-            crmLoaded = false;
-            closePartForm();
-            closeDeleteModal();
-            closeRlsHelpModal();
+            resetAdminUIState();
           }
           renderAll();
-          if (isAdmin) loadProductsFromSupabase();
+          loadProductsFromSupabase();
         }
       });
     }
 
-    // SUPABASE PRODUCTS FETCH & SAFE INITIAL AUTO-SEED (ONLY ON FIRST EMPTY INIT BY AUTHENTICATED ADMIN)
+    // SUPABASE PRODUCTS FETCH & SAFE INITIAL AUTO-SEED (ONLY ON FIRST EMPTY INIT BY AUTHORIZED ADMIN UID)
     async function loadProductsFromSupabase() {
       if (!sb) return;
       if (productsLoadingPromise) return productsLoadingPromise;
@@ -880,7 +1015,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
               renderAll();
               return;
             }
-            if (!hasSeededDefaults && isAdmin && adminUser) {
+            if (!hasSeededDefaults && isAdmin && isAuthorizedAdminUser(adminUser)) {
               hasSeededDefaults = true;
               const seedRows = DEFAULT_ITEMS.map((d, idx) => ({
                 id: toCloudProductId(d.id ?? (idx + 1)),
@@ -1072,6 +1207,10 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
           }
           return;
         }
+        if (!isAuthorizedAdminSession(data.session)) {
+          await rejectUnauthorizedAccount({ showLoginErr: true, showToastMsg: true });
+          return;
+        }
         adminUser = data.session.user;
         isAdmin = true;
         adminTab = "products";
@@ -1094,25 +1233,20 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
       if (sb && sb.auth) {
         try { await sb.auth.signOut(); } catch (err) { console.warn("Sign out warning:", err); }
       }
-      isAdmin = false;
-      adminUser = null;
-      adminTab = "products";
-      crmOrders = [];
-      crmCustomers = [];
-      crmLoaded = false;
-      try { sessionStorage.removeItem("gbs_admin"); } catch (err) {}
-      closePartForm();
-      closeDeleteModal();
-      closeRlsHelpModal();
+      resetAdminUIState();
       stopVoiceSearch();
       closePhotoLightbox();
       hideSuggestions();
       renderAll();
+      loadProductsFromSupabase();
       showToast("Customer Panel active", 1600);
     }
 
     function setAdminTab(tab) {
-      if (!isAdmin) return;
+      if (!isAdmin || !isAuthorizedAdminUser(adminUser)) {
+        showToast("Admin sign-in required", 2400, true);
+        return;
+      }
       adminTab = tab;
       hideSuggestions();
       if (tab === "customers") {
@@ -1123,6 +1257,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
     }
 
     function setCrmSubTab(sub) {
+      if (!isAdmin || !isAuthorizedAdminUser(adminUser)) return;
       crmSubTab = sub;
       renderCrmView();
     }
@@ -2098,6 +2233,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
     }
 
     function toggleCatOrderStrip() {
+      if (!isAdmin || !isAuthorizedAdminUser(adminUser)) return;
       catOrderStripCollapsed = !catOrderStripCollapsed;
       renderAll();
     }
@@ -2452,7 +2588,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
     }
 
     function askDeletePart(id) {
-      if (!isAdmin || !adminUser) {
+      if (!isAdmin || !isAuthorizedAdminUser(adminUser)) {
         showToast("Admin sign-in required", 2400, true);
         return;
       }
@@ -2537,7 +2673,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
     }
 
     function pickPhoto(id) {
-      if (!isAdmin || !adminUser) {
+      if (!isAdmin || !isAuthorizedAdminUser(adminUser)) {
         showToast("Admin sign-in required", 2400, true);
         return;
       }
@@ -2699,7 +2835,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
     }
 
     function openPartForm(id) {
-      if (!isAdmin || !adminUser) {
+      if (!isAdmin || !isAuthorizedAdminUser(adminUser)) {
         showToast("Admin sign-in required", 2400, true);
         return;
       }
@@ -3065,10 +3201,11 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
         ? crmCustomers.filter(c => [c.customer_name, c.mobile_number, c.shop_name_or_number, c.full_address, c.area_locality, c.pin_code].join(" ").toLowerCase().includes(q))
         : crmCustomers;
       const filteredOrders = q
-        ? crmOrders.filter(o => {
-            const parsedItems = Array.isArray(o.items) ? o.items : (typeof o.items === "string" ? (() => { try { return JSON.parse(o.items); } catch { return []; } })() : []);
-            const itemText = parsedItems.map(it => `${it.serial_code || ""} ${it.name || ""}`).join(" ");
-            return [o.customer_name, o.mobile_number, o.shop_name_or_number, o.full_address, o.area_locality, o.pin_code, itemText].join(" ").toLowerCase().includes(q);
+        ? crmOrders.filter((o, idx) => {
+            const parsedItems = parseOrderItems(o.items);
+            const itemText = parsedItems.map(it => `${it.code || it.serial_code || ""} ${it.name || ""}`).join(" ");
+            const statusText = getOrderDeliveryStatus(o, getOrderKey(o, idx));
+            return [o.customer_name, o.mobile_number, o.shop_name_or_number, o.full_address, o.area_locality, o.pin_code, itemText, statusText].join(" ").toLowerCase().includes(q);
           })
         : crmOrders;
 
@@ -3129,10 +3266,14 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
       }
 
       box.innerHTML = saveErrBanner + filteredOrders.map(o => {
-        const orderItems = Array.isArray(o.items) ? o.items : (typeof o.items === "string" ? (() => { try { return JSON.parse(o.items); } catch { return []; } })() : []);
+        const orderItems = parseOrderItems(o.items);
+        const orderKey = getOrderKey(o, crmOrders.indexOf(o));
+        const status = getOrderDeliveryStatus(o, orderKey);
+        const isDelivered = status === "delivered";
+        const statusBusy = busyPartOps.has(`ord:${orderKey}`);
         const phone = String(o.mobile_number || "").replace(/\D/g, "");
         const dialPhone = phone.length === 12 && phone.startsWith("91") ? phone.slice(2) : phone;
-        return `<div class="bg-white rounded-2xl p-3.5 border border-gray-200 space-y-2">
+        return `<div class="bg-white rounded-2xl p-3.5 border border-gray-200 space-y-2.5">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="text-sm font-extrabold text-gray-900 truncate">${escapeHtml(o.customer_name || "Customer")}</div>
@@ -3146,18 +3287,197 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
           <div class="text-[11px] text-gray-600 bg-gray-50 rounded-xl p-2">
             ${escapeHtml(o.full_address || "")}${o.area_locality ? `, ${escapeHtml(o.area_locality)}` : ""}${o.pin_code ? ` - ${escapeHtml(o.pin_code)}` : ""}
           </div>
-          <div class="space-y-1 text-xs">
-            ${orderItems.map(it => `<div class="flex justify-between gap-2 text-[11px]">
-              <span class="text-gray-800">${escapeHtml(it.serial_code || "")} ${escapeHtml(it.name || "")} × ${Number(it.qty) || 1}</span>
-              <span class="font-bold text-gray-900 shrink-0">₹${Number(it.subtotal || ((Number(it.rate) || 0) * (Number(it.qty) || 1)))}</span>
-            </div>`).join("")}
+          <div class="space-y-1.5 text-xs">
+            ${orderItems.map(it => {
+              const info = resolveOrderItemInfo(it);
+              const titleText = `${info.code ? info.code + " " : ""}${info.name}`;
+              return `<div class="flex items-center justify-between gap-2 bg-gray-50 border border-gray-100 p-2 rounded-xl">
+                <div class="flex items-center gap-2 min-w-0 flex-1">
+                  ${renderOrderItemThumb(info.image, info.name, titleText)}
+                  <div class="min-w-0">
+                    <div class="font-bold text-gray-900 truncate">${escapeHtml(titleText)}</div>
+                    <div class="text-[10px] text-gray-500">Qty: ${info.qty} × ₹${info.price}</div>
+                  </div>
+                </div>
+                <b class="shrink-0 text-red-600">₹${info.subtotal}</b>
+              </div>`;
+            }).join("")}
           </div>
-          ${dialPhone ? `<div class="pt-1.5 border-t flex justify-end gap-1.5">
-            <a href="tel:+91${dialPhone}" class="bg-blue-600 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg">Call</a>
-            <a href="https://wa.me/91${dialPhone}" target="_blank" class="bg-green-600 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg">WhatsApp</a>
-          </div>` : ""}
+          <div class="pt-2 border-t flex items-center justify-between gap-2">
+            <button type="button" data-order-key="${escapeHtml(orderKey)}" ${statusBusy ? "disabled" : ""} onclick="toggleOrderStatus(this.dataset.orderKey)" class="text-[10px] font-extrabold px-2.5 py-1 rounded-lg border transition-colors ${isDelivered ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100" : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"} ${statusBusy ? "opacity-50" : ""}">${statusBusy ? "Updating..." : (isDelivered ? "✓ Delivered" : "⏳ Pending")}</button>
+            <div class="flex items-center gap-1.5">
+              ${dialPhone ? `<a href="tel:+91${dialPhone}" class="bg-blue-600 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg">Call</a>` : ""}
+              ${dialPhone ? `<a href="https://wa.me/91${dialPhone}" target="_blank" rel="noopener noreferrer" class="bg-green-600 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg">WhatsApp</a>` : ""}
+            </div>
+          </div>
         </div>`;
       }).join("");
+    }
+
+    function parseOrderItems(raw) {
+      if (Array.isArray(raw)) return raw;
+      if (typeof raw === "string") {
+        try {
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (err) {}
+      }
+      return [];
+    }
+
+    function resolveOrderItemInfo(it) {
+      const code = String(it?.code || it?.serial_code || "").trim();
+      const name = String(it?.name || "").trim();
+      const qty = Math.max(1, Math.floor(Number(it?.qty)) || 1);
+      const price = Math.max(0, Number(it?.price ?? it?.rate) || 0);
+      const subtotal = Number.isFinite(Number(it?.subtotal)) ? Number(it.subtotal) : (price * qty);
+      let image = sanitizeImageUrl(it?.image || it?.image_url || "");
+      if (!image && Array.isArray(items) && items.length) {
+        let matched = null;
+        if (it?.id !== undefined && it?.id !== null && String(it.id).trim() !== "") {
+          matched = items.find(p => String(p.id) === String(it.id));
+        }
+        if (!matched && name) {
+          const lname = name.toLowerCase();
+          matched = items.find(p => String(p.name || "").trim().toLowerCase() === lname);
+        }
+        if (!matched && code) {
+          matched = items.find(p => String(p.serial_code || p.code || "").trim() === code);
+        }
+        if (matched) {
+          image = sanitizeImageUrl(matched.image_url || matched.image || "");
+        }
+      }
+      return { code, name, qty, price, subtotal, image };
+    }
+
+    function renderOrderItemThumb(imgUrl, altName, lightboxTitle) {
+      const safeImg = sanitizeImageUrl(imgUrl);
+      if (safeImg) {
+        return `<button type="button" data-url="${escapeHtml(safeImg)}" data-title="${escapeHtml(lightboxTitle || altName || "Part Preview")}" onclick="openPhotoLightboxUrl(this.dataset.url, this.dataset.title, '')" title="Tap to zoom photo" class="w-10 h-10 rounded-xl overflow-hidden bg-white border border-gray-200 shrink-0 p-0 cursor-zoom-in"><img src="${escapeHtml(safeImg)}" alt="${escapeHtml(altName || "Part")}" onerror="handleImgError(this)" class="w-full h-full object-cover" /></button>`;
+      }
+      return `<div class="w-10 h-10 rounded-xl bg-gray-100 border border-gray-200 shrink-0 flex items-center justify-center text-gray-400" aria-hidden="true">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </div>`;
+    }
+
+    function getOrderKey(order, fallbackIdx = 0) {
+      if (order && order.id !== undefined && order.id !== null && String(order.id).trim() !== "") {
+        return `id:${String(order.id)}`;
+      }
+      return `meta:${String(order?.created_at || "")}|${String(order?.mobile_number || "")}|${fallbackIdx}`;
+    }
+
+    function loadLocalOrderStatuses() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem("gbs_order_statuses") || "{}");
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (err) {
+        return {};
+      }
+    }
+
+    function saveLocalOrderStatus(orderKey, status) {
+      try {
+        const map = loadLocalOrderStatuses();
+        map[orderKey] = status;
+        localStorage.setItem("gbs_order_statuses", JSON.stringify(map));
+      } catch (err) {}
+    }
+
+    function getOrderDeliveryStatus(order, orderKey) {
+      const colStatus = String(order?.status || "").trim().toLowerCase();
+      if (colStatus === "delivered" || colStatus === "pending") return colStatus;
+      const parsedItems = parseOrderItems(order?.items);
+      const metaStatus = String(parsedItems[0]?._order_status || "").trim().toLowerCase();
+      if (metaStatus === "delivered" || metaStatus === "pending") return metaStatus;
+      const localMap = loadLocalOrderStatuses();
+      const localStatus = String(localMap[orderKey] || "").trim().toLowerCase();
+      if (localStatus === "delivered" || localStatus === "pending") return localStatus;
+      return "pending";
+    }
+
+    async function toggleOrderStatus(orderKey) {
+      const opKey = `ord:${orderKey}`;
+      if (busyPartOps.has(opKey)) return;
+      if (!(await requireAdminSession())) return;
+
+      const orderIdx = crmOrders.findIndex((o, idx) => getOrderKey(o, idx) === orderKey);
+      if (orderIdx < 0) return;
+      const order = crmOrders[orderIdx];
+      const prevStatus = getOrderDeliveryStatus(order, orderKey);
+      const nextStatus = prevStatus === "delivered" ? "pending" : "delivered";
+
+      busyPartOps.add(opKey);
+      renderCrmView();
+
+      try {
+        let savedToCloud = false;
+        const hasId = order.id !== undefined && order.id !== null && String(order.id).trim() !== "";
+
+        if (sb && hasId) {
+          const { error: statusColErr } = await sb
+            .from("customer_orders")
+            .update({ status: nextStatus })
+            .eq("id", order.id);
+
+          if (!statusColErr) {
+            order.status = nextStatus;
+            savedToCloud = true;
+          } else {
+            const missingCol =
+              statusColErr.code === "PGRST204" ||
+              statusColErr.code === "42703" ||
+              /column.*status.*does not exist|could not find.*status.*column/i.test(String(statusColErr.message || ""));
+
+            if (missingCol) {
+              const currentItems = parseOrderItems(order.items);
+              if (currentItems.length > 0) {
+                const updatedItems = currentItems.map((it, idx) =>
+                  idx === 0 ? { ...it, _order_status: nextStatus } : it
+                );
+                const { error: itemsUpdErr } = await sb
+                  .from("customer_orders")
+                  .update({ items: updatedItems })
+                  .eq("id", order.id);
+                if (!itemsUpdErr) {
+                  order.items = updatedItems;
+                  savedToCloud = true;
+                } else if (isRlsError(itemsUpdErr)) {
+                  showRlsHelpModal();
+                  showToast("Status update blocked by Supabase RLS", 3400, true);
+                  return;
+                }
+              }
+            } else if (isRlsError(statusColErr)) {
+              showRlsHelpModal();
+              showToast("Status update blocked by Supabase RLS", 3400, true);
+              return;
+            } else {
+              console.warn("Order status update warning:", statusColErr);
+            }
+          }
+        }
+
+        saveLocalOrderStatus(orderKey, nextStatus);
+        if (!savedToCloud) {
+          order.status = nextStatus;
+        }
+        showToast(
+          nextStatus === "delivered"
+            ? (savedToCloud ? "Marked Delivered ✓ (Saved to Cloud)" : "Marked Delivered ✓")
+            : (savedToCloud ? "Marked Pending ✓ (Saved to Cloud)" : "Marked Pending ✓")
+        );
+      } catch (err) {
+        console.warn("Toggle order status error:", err);
+        showToast("Could not update status: " + (err.message || "Error"), 3200, true);
+      } finally {
+        busyPartOps.delete(opKey);
+        renderCrmView();
+      }
     }
 
     // CART & CHECKOUT (SAVES TO SUPABASE customers + customer_orders BEFORE OPENING WHATSAPP)
@@ -3248,7 +3568,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
       const validEntries = [];
       let totalQty = 0;
       let totalAmt = 0;
-      Object.entries(cart).forEach(([k, v]) => {
+      getOrderedCartEntries().forEach(([k, v]) => {
         const qty = Math.floor(Number(v)) || 0;
         const x = items.find(i => String(i.id) === String(k));
         if (x && x.visible !== false && qty > 0) {
@@ -3324,7 +3644,16 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
       }
       const prev = Math.floor(Number(cart[key])) || 0;
       const n = Math.min(999, prev + d);
-      if (n <= 0) delete cart[key]; else cart[key] = n;
+      if (n <= 0) {
+        delete cart[key];
+        cartOrder = cartOrder.filter(k => k !== key);
+      } else {
+        cart[key] = n;
+        if (prev === 0) {
+          cartOrder = cartOrder.filter(k => k !== key);
+          cartOrder.push(key);
+        }
+      }
       saveCartStorage();
       renderCatalog();
       updateCartBar();
@@ -3455,7 +3784,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
         const qty = Math.max(1, Math.floor(Number(cart[key])) || 0);
         return [[key, qty]];
       }
-      return Object.entries(cart).filter(([k, v]) => {
+      return getOrderedCartEntries().filter(([k, v]) => {
         const qty = Math.floor(Number(v)) || 0;
         const x = items.find(i => String(i.id) === String(k));
         return Boolean(x && x.visible !== false && qty > 0);
@@ -3702,15 +4031,20 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
         if (x && x.visible !== false && qty > 0) {
           const rate = Math.max(0, Number(x.rate ?? x.price) || 0);
           const subtotal = rate * qty;
+          const code = x.serial_code || x.code || "";
+          const image = sanitizeImageUrl(x.image_url || x.image || "");
           total_amount += subtotal;
           orderItems.push({
             id: x.id,
-            serial_code: x.serial_code || x.code || "",
+            code,
+            serial_code: code,
             name: x.name,
             spec: x.spec,
+            price: rate,
             rate,
             qty,
-            subtotal
+            subtotal,
+            image
           });
         }
       });
@@ -3754,17 +4088,6 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
           let custErr = null;
 
           if (!checkoutAttemptCustomerSaved) {
-            let existingCust = null;
-            try {
-              const { data } = await sb
-                .from("customers")
-                .select("total_orders")
-                .eq("mobile_number", mobile_number)
-                .maybeSingle();
-              existingCust = data || null;
-            } catch (lookupEx) {}
-
-            const nextOrders = existingCust ? (Number(existingCust.total_orders) || 0) + 1 : 1;
             const custPayload = {
               customer_name,
               mobile_number,
@@ -3772,24 +4095,14 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
               full_address,
               area_locality,
               pin_code,
-              total_orders: nextOrders,
+              total_orders: 1,
               last_order_at: nowIso
             };
 
-            const { error: upsertErr } = await sb
-              .from("customers")
-              .upsert(custPayload, { onConflict: "mobile_number" });
-
-            if (upsertErr) {
-              if (isRlsError(upsertErr)) {
-                custErr = upsertErr;
-              } else if (existingCust) {
-                const updRes = await sb.from("customers").update(custPayload).eq("mobile_number", mobile_number);
-                custErr = updRes.error;
-              } else {
-                const insRes = await sb.from("customers").insert(custPayload);
-                custErr = insRes.error;
-              }
+            // Strict anon INSERT-only compatibility: insert new customer row; if mobile already exists (23505), proceed cleanly to order insert
+            const { error: insErr } = await sb.from("customers").insert(custPayload);
+            if (insErr && insErr.code !== "23505") {
+              custErr = insErr;
             }
 
             if (custErr) {
@@ -3842,20 +4155,22 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;</p
         if (editCartBtn) editCartBtn.disabled = false;
       }
 
-      const totalPcs = orderItems.reduce((sum, it) => sum + it.qty, 0);
-      let msg = `*ORDER — GHUMO BIKE STORE*\n`;
-      msg += `Customer: ${customer_name}\n`;
-      msg += `Mobile: ${mobile_number}\n`;
-      msg += `Shop: ${shop_name_or_number}\n`;
-      msg += `Address: ${full_address}\n`;
-      msg += `Area: ${area_locality} | PIN: ${pin_code}\n\n`;
-      msg += `*Items (${orderItems.length} Product${orderItems.length > 1 ? "s" : ""}, ${totalPcs} Pcs):*\n`;
-      orderItems.forEach((it, idx) => {
-        const codePrefix = it.serial_code ? `${it.serial_code} ` : "";
-        msg += `${idx + 1}. ${codePrefix}${it.name}\n   Qty: ${it.qty} × ₹${it.rate} = ₹${it.subtotal}\n`;
-      });
-      msg += `\n*Subtotal: ₹${total_amount}*\n`;
-      msg += `*Grand Total: ₹${total_amount}*`;
+      const addressLine = `${full_address}${area_locality ? `, ${area_locality}` : ""}${pin_code ? ` - ${pin_code}` : ""}`;
+      const itemBlocks = orderItems.map((it, idx) => {
+        const codePrefix = it.code ? `${it.code} ` : "";
+        return `${idx + 1}. *${codePrefix}${it.name}*\n   Qty: ${it.qty} × ₹${it.price} = *₹${it.subtotal}*`;
+      }).join("\n\n");
+
+      const msg = [
+        `*NEW ORDER - GHUMO BIKE STORE*`,
+        `*Customer:* ${customer_name} (${mobile_number})`,
+        `*Shop:* ${shop_name_or_number}`,
+        `*Address:* ${addressLine}`,
+        `---`,
+        itemBlocks,
+        `---`,
+        `*Grand Total: ₹${total_amount}*`
+      ].join("\n");
 
       const waUrl = `https://wa.me/91${WA_NUM}?text=${encodeURIComponent(msg)}`;
 
