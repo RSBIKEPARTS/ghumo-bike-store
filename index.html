@@ -647,7 +647,11 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
     let isAdmin = false;
     let adminTab = "products";
     let crmSubTab = "orders";
-    let items = sortItemsList(DEFAULT_ITEMS.map((i, idx) => normalizeProduct(i, idx)));
+    const PRODUCTS_CACHE_KEY = "ghumo_products_cache";
+    const LEGACY_PRODUCTS_CACHE_KEY = "gbs_items_cloud_cache";
+    let items = [];
+    let hasCachedProducts = false;
+    let isInitialProductsLoading = false;
     let productsLoadingPromise = null;
     let hasSeededDefaults = false;
     let productsLoadedFromCloud = false;
@@ -857,23 +861,46 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
 
     function saveCache() {
       try {
-        localStorage.setItem("gbs_items_cloud_cache", JSON.stringify(items));
+        localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(items));
       } catch (err) {}
     }
 
     function loadCacheIfAny() {
       try {
-        const raw = localStorage.getItem("gbs_items_cloud_cache");
+        let raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
+        let fromLegacy = false;
+        if (!raw) {
+          raw = localStorage.getItem(LEGACY_PRODUCTS_CACHE_KEY);
+          fromLegacy = !!raw;
+        }
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length) {
             items = sortItemsList(parsed.map((r, idx) => normalizeProduct(r, idx)));
+            hasCachedProducts = true;
+            if (fromLegacy) {
+              try {
+                localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(items));
+                localStorage.removeItem(LEGACY_PRODUCTS_CACHE_KEY);
+              } catch (err) {}
+            }
+            return true;
           }
         }
       } catch (err) {}
+      hasCachedProducts = false;
+      return false;
     }
 
-    loadCacheIfAny();
+    if (!loadCacheIfAny()) {
+      if (sb) {
+        items = [];
+        isInitialProductsLoading = true;
+      } else {
+        items = sortItemsList(DEFAULT_ITEMS.map((i, idx) => normalizeProduct(i, idx)));
+        isInitialProductsLoading = false;
+      }
+    }
 
     function isCloudCatalogInitialized() {
       try { return localStorage.getItem("gbs_cloud_initialized") === "1"; } catch (err) { return false; }
@@ -990,9 +1017,19 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
 
     // SUPABASE PRODUCTS FETCH & SAFE INITIAL AUTO-SEED (ONLY ON FIRST EMPTY INIT BY AUTHORIZED ADMIN UID)
     async function loadProductsFromSupabase() {
-      if (!sb) return;
+      if (!sb) {
+        if (isInitialProductsLoading) {
+          isInitialProductsLoading = false;
+          if (!items.length) {
+            items = sortItemsList(DEFAULT_ITEMS.map((i, idx) => normalizeProduct(i, idx)));
+          }
+          renderAll();
+        }
+        return;
+      }
       if (productsLoadingPromise) return productsLoadingPromise;
       productsLoadingPromise = (async () => {
+        let shouldRenderFallback = false;
         try {
           const { data, error } = await sb
             .from("product")
@@ -1002,6 +1039,7 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
 
           if (error) {
             console.warn("Supabase product load warning:", error.message || error);
+            shouldRenderFallback = !hasCachedProducts && items.length === 0;
             return;
           }
 
@@ -1010,6 +1048,7 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
             if (alreadyInitialized) {
               hasSeededDefaults = true;
               productsLoadedFromCloud = true;
+              isInitialProductsLoading = false;
               items = [];
               saveCache();
               renderAll();
@@ -1035,6 +1074,8 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
               if (!seedErr && Array.isArray(seeded) && seeded.length) {
                 items = sortItemsList(seeded.map((r, idx) => normalizeProduct(r, idx)));
                 productsLoadedFromCloud = true;
+                hasCachedProducts = true;
+                isInitialProductsLoading = false;
                 markCloudCatalogInitialized();
                 saveCache();
                 renderAll();
@@ -1045,12 +1086,15 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
                 console.warn("Supabase auto-seed warning:", seedErr.message || seedErr);
               }
             }
+            shouldRenderFallback = !hasCachedProducts && items.length === 0;
             return;
           }
 
           if (Array.isArray(data) && data.length > 0) {
             hasSeededDefaults = true;
             productsLoadedFromCloud = true;
+            hasCachedProducts = true;
+            isInitialProductsLoading = false;
             markCloudCatalogInitialized();
             items = sortItemsList(data.map((r, idx) => normalizeProduct(r, idx)));
             saveCategoryOrder(deriveCategoryOrderFromItems(items));
@@ -1059,8 +1103,17 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
           }
         } catch (err) {
           console.warn("Supabase fetch exception:", err);
+          shouldRenderFallback = !hasCachedProducts && items.length === 0;
         } finally {
+          const wasInitialLoading = isInitialProductsLoading;
+          isInitialProductsLoading = false;
           productsLoadingPromise = null;
+          if (shouldRenderFallback && items.length === 0) {
+            items = sortItemsList(DEFAULT_ITEMS.map((i, idx) => normalizeProduct(i, idx)));
+            renderAll();
+          } else if (wasInitialLoading) {
+            renderAll();
+          }
         }
       })();
       return productsLoadingPromise;
@@ -2015,7 +2068,51 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
       }
     }
 
+    function renderCatalogSkeletons(count = 6) {
+      if (view === "list") {
+        return `<div class="bg-white rounded-xl border overflow-hidden animate-pulse" aria-busy="true" aria-label="Loading products">
+          <div class="divide-y">
+            ${Array.from({ length: count }).map(() => `
+              <div class="p-3 flex items-center justify-between gap-3">
+                <div class="space-y-1.5 flex-1">
+                  <div class="h-3.5 bg-gray-200 rounded w-3/5"></div>
+                  <div class="h-2.5 bg-gray-100 rounded w-2/5"></div>
+                </div>
+                <div class="h-4 bg-gray-200 rounded w-12"></div>
+                <div class="h-7 bg-gray-200 rounded-lg w-20"></div>
+              </div>
+            `).join("")}
+          </div>
+        </div>`;
+      }
+      return Array.from({ length: count }).map(() => `
+        <div class="bg-white rounded-2xl p-3 border border-gray-200 animate-pulse" aria-busy="true" aria-label="Loading product">
+          <div class="flex justify-between items-center gap-1.5 mb-2">
+            <div class="h-4 w-10 bg-gray-200 rounded"></div>
+            <div class="h-3 w-20 bg-gray-100 rounded"></div>
+          </div>
+          <div class="w-full max-w-[400px] mx-auto aspect-square bg-gradient-to-br from-gray-100 via-gray-200/70 to-gray-100 rounded-xl mb-2.5 border border-gray-100"></div>
+          <div class="h-4 bg-gray-200 rounded w-3/4 mb-1.5"></div>
+          <div class="h-4 bg-gray-100 rounded w-2/5"></div>
+          <div class="mt-2.5 pt-2 border-t border-gray-100 flex justify-between items-center">
+            <div class="h-5 w-16 bg-gray-200 rounded"></div>
+            <div class="flex items-center gap-1.5">
+              <div class="h-8 w-10 bg-gray-100 rounded-xl"></div>
+              <div class="h-8 w-24 bg-gray-200 rounded-xl"></div>
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
     function renderCatalog() {
+      const box = document.getElementById("catalogBox");
+      if (isInitialProductsLoading && !items.length) {
+        document.getElementById("countBadge").textContent = "Loading...";
+        box.innerHTML = renderCatalogSkeletons(6);
+        return;
+      }
+
       let list = getList();
       if (activeCat !== "All Items") list = list.filter(i => i.category === activeCat);
       if (query) {
@@ -2027,7 +2124,6 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
       }
 
       document.getElementById("countBadge").textContent = `${list.length} Items`;
-      const box = document.getElementById("catalogBox");
 
       // CUSTOM FRIENDLY "PRODUCT NOT FOUND / ON-DEMAND" CARD
       if (!list.length) {
@@ -2113,8 +2209,8 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
       }).join("");
     }
 
-    // 1:1 SQUARE JPEG COMPRESSOR (RETURNS BLOB + PREVIEW DATAURL)
-    function cropImageToSquareJpeg(file, size = 320, quality = 0.75) {
+    // HD 1:1 SQUARE JPEG PROCESSOR (RETURNS BLOB + PREVIEW DATAURL WITHOUT HEAVY COMPRESSION)
+    function cropImageToSquareJpeg(file, maxSize = 1080, quality = 0.90) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error("File read failed"));
@@ -2125,13 +2221,16 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
             const side = Math.min(img.width, img.height);
             const sx = (img.width - side) / 2;
             const sy = (img.height - side) / 2;
+            const targetSize = Math.max(1, Math.min(maxSize, side));
             const canvas = document.createElement("canvas");
-            canvas.width = size;
-            canvas.height = size;
+            canvas.width = targetSize;
+            canvas.height = targetSize;
             const ctx = canvas.getContext("2d");
             ctx.fillStyle = "#ffffff";
-            ctx.fillRect(0, 0, size, size);
-            ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+            ctx.fillRect(0, 0, targetSize, targetSize);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
             const dataUrl = canvas.toDataURL("image/jpeg", quality);
             canvas.toBlob((blob) => {
               if (!blob) return reject(new Error("Blob creation failed"));
@@ -2709,7 +2808,7 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
       renderCatalog();
       showToast("Uploading photo...", 4000);
       try {
-        const { blob } = await cropImageToSquareJpeg(f, 320, 0.75);
+        const { blob } = await cropImageToSquareJpeg(f, 1200, 0.90);
         const finalUrl = sanitizeImageUrl(await uploadBlobToPartPhotos(x.id, blob));
         if (!finalUrl) throw new Error("Invalid photo URL returned");
 
@@ -2821,7 +2920,7 @@ CREATE POLICY "customer_orders_owner_delete" ON public.customer_orders FOR DELET
         return;
       }
       try {
-        const { blob, dataUrl } = await cropImageToSquareJpeg(f, 320, 0.75);
+        const { blob, dataUrl } = await cropImageToSquareJpeg(f, 1200, 0.90);
         const safeDataUrl = sanitizeImageUrl(dataUrl);
         if (!safeDataUrl) throw new Error("Invalid image data");
         pendingFormPhotoBlob = blob;
