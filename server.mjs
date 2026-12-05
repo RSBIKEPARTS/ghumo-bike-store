@@ -68,6 +68,25 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const ROOT_STATIC_FILES = {
+    "/data.js": { path: path.resolve(ROOT, "data.js"), type: "application/javascript; charset=utf-8" },
+    "/app.js": { path: path.resolve(ROOT, "app.js"), type: "application/javascript; charset=utf-8" },
+    "/admin.js": { path: path.resolve(ROOT, "admin.js"), type: "application/javascript; charset=utf-8" }
+  };
+
+  if (ROOT_STATIC_FILES[urlPath]) {
+    const file = ROOT_STATIC_FILES[urlPath];
+    if (fs.existsSync(file.path) && fs.statSync(file.path).isFile()) {
+      sendHeaders(res, 200, file.type);
+      if (method === "HEAD") {
+        res.end();
+        return;
+      }
+      fs.createReadStream(file.path).pipe(res);
+      return;
+    }
+  }
+
   if (BLOCKED_PATH_PATTERNS.some((re) => re.test(urlPath))) {
     sendHeaders(res, 404, "text/plain; charset=utf-8");
     res.end("Not Found");
