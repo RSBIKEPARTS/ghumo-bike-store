@@ -14,6 +14,16 @@ const SUPABASE_URL = "https://nqrhowozsbsrgagaimdh.supabase.co";
 function sanitizeImageUrl(url) {
       const raw = String(url || "").trim();
       if (!raw) return "";
+      if (raw.startsWith("{") && raw.endsWith("}")) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed.main) return sanitizeImageUrl(parsed.main);
+          if (Array.isArray(parsed.images) && parsed.images[0]) return sanitizeImageUrl(parsed.images[0]);
+        } catch (err) {}
+      }
+      if (raw.includes("|||")) {
+        return sanitizeImageUrl(raw.split("|||")[0]);
+      }
       if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(raw)) {
         return raw;
       }
@@ -31,6 +41,75 @@ function formatSerialCode(num) {
       return "#" + String(n).padStart(2, "0");
     }
 
+function getPartPhotos(item) {
+      if (!item) return [];
+      const photos = [];
+      if (Array.isArray(item.images)) {
+        item.images.forEach(u => {
+          const s = sanitizeImageUrl(u);
+          if (s && !photos.includes(s)) photos.push(s);
+        });
+      }
+      const rawImg = String(item.image_url !== undefined ? item.image_url : (item.image || "")).trim();
+      if (rawImg.startsWith("{") && rawImg.endsWith("}")) {
+        try {
+          const parsed = JSON.parse(rawImg);
+          if (Array.isArray(parsed.images)) {
+            parsed.images.forEach(u => {
+              const s = sanitizeImageUrl(u);
+              if (s && !photos.includes(s)) photos.push(s);
+            });
+          }
+          if (parsed.main) {
+            const s = sanitizeImageUrl(parsed.main);
+            if (s && !photos.includes(s)) photos.unshift(s);
+          }
+        } catch (err) {}
+      } else if (rawImg.includes("|||")) {
+        rawImg.split("|||").forEach(u => {
+          const s = sanitizeImageUrl(u);
+          if (s && !photos.includes(s)) photos.push(s);
+        });
+      }
+      if (!photos.length) {
+        const s = sanitizeImageUrl(rawImg);
+        if (s) photos.push(s);
+      }
+      return photos;
+    }
+
+    function getProductDisplaySlides(item) {
+      if (!item) return [];
+      const raw = getPartPhotos(item);
+      let photos = Array.isArray(raw) ? raw.slice() : [];
+      if (!photos.length) {
+        const single = sanitizeImageUrl(item.image_url || item.image || "");
+        if (single) photos.push(single);
+      }
+      if (!photos.length) return [];
+
+      const hasSpecs = typeof hasAnyProductSpecs === "function" ? hasAnyProductSpecs(item) : false;
+      // If ALL 5 specification fields are empty, do NOT duplicate slides; show actual uploaded photos cleanly
+      if (!hasSpecs) {
+        return photos.slice(0, 3);
+      }
+
+      // If specifications exist:
+      // 1. If 3 photos: Slide 1 clean, Slide 2 clean, Slide 3 with spec overlay (3/3)
+      if (photos.length >= 3) {
+        return [photos[0], photos[1], photos[2]];
+      }
+      // 2. If 2 photos: Slide 1 clean, Slide 2 clean, Slide 3 is duplicate of Photo 2 with spec overlay (3/3)
+      if (photos.length === 2) {
+        return [photos[0], photos[1], photos[1]];
+      }
+      // 3. If 1 photo: Slide 1 clean, Slide 2 is duplicate of Photo 1 with spec overlay (2/2)
+      if (photos.length === 1) {
+        return [photos[0], photos[0]];
+      }
+      return photos;
+    }
+
     function normalizeProduct(row, idx = 0) {
       const sortOrder = Number.isFinite(Number(row.sort_order))
         ? Number(row.sort_order)
@@ -38,7 +117,47 @@ function formatSerialCode(num) {
       const code = row.serial_code || row.code || formatSerialCode(sortOrder);
       const rate = Math.max(0, Number(row.rate !== undefined ? row.rate : row.price) || 0);
       const rawImg = row.image_url !== undefined ? (row.image_url || "") : (row.image || "");
+      let parsedImages = [];
+      let parsedSpecs = null;
+
+      let parsedMrp = undefined;
+
+      if (typeof rawImg === "string" && rawImg.trim().startsWith("{") && rawImg.trim().endsWith("}")) {
+        try {
+          const obj = JSON.parse(rawImg.trim());
+          if (Array.isArray(obj.images)) {
+            parsedImages = obj.images.map(sanitizeImageUrl).filter(Boolean);
+          }
+          if (obj.specs && typeof obj.specs === "object") {
+            parsedSpecs = obj.specs;
+          }
+          if (obj.mrp !== undefined && Number(obj.mrp) > 0) {
+            parsedMrp = Number(obj.mrp);
+          }
+        } catch (e) {}
+      } else if (typeof rawImg === "string" && rawImg.includes("|||")) {
+        parsedImages = rawImg.split("|||").map(sanitizeImageUrl).filter(Boolean);
+      }
+
+      if (row.mrp !== undefined && Number(row.mrp) > 0) {
+        parsedMrp = Number(row.mrp);
+      }
+
+      if (Array.isArray(row.images) && row.images.length) {
+        row.images.forEach(u => {
+          const s = sanitizeImageUrl(u);
+          if (s && !parsedImages.includes(s)) parsedImages.push(s);
+        });
+      }
+      if (row.specs && typeof row.specs === "object") {
+        parsedSpecs = row.specs;
+      }
+
       const imageUrl = sanitizeImageUrl(rawImg);
+      if (imageUrl && !parsedImages.includes(imageUrl)) {
+        parsedImages.unshift(imageUrl);
+      }
+
       return {
         id: String(row.id),
         serial_code: code,
@@ -49,9 +168,12 @@ function formatSerialCode(num) {
         spec: row.spec || "",
         rate: rate,
         price: rate,
+        mrp: parsedMrp,
         visible: row.visible === true,
         image_url: imageUrl,
-        image: imageUrl
+        image: imageUrl,
+        images: parsedImages,
+        specs: parsedSpecs
       };
     }
 
@@ -111,6 +233,7 @@ function formatSerialCode(num) {
     let crmSubTab = "orders";
     const PRODUCTS_CACHE_KEY = "ghumo_products_cache";
     const LEGACY_PRODUCTS_CACHE_KEY = "gbs_items_cloud_cache";
+    const PREVIEW_PRODUCTS_KEY = "ghumo_preview_products";
     let items = [];
     let hasCachedProducts = false;
     let isInitialProductsLoading = false;
@@ -322,14 +445,32 @@ function formatSerialCode(num) {
       toastTimer = setTimeout(() => el.classList.add("hidden"), duration);
     }
 
+    function getActiveStorageKey() {
+      return (typeof isPreviewEnvironment === "function" && isPreviewEnvironment())
+        ? PREVIEW_PRODUCTS_KEY
+        : PRODUCTS_CACHE_KEY;
+    }
+
     function saveCache() {
       try {
-        localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(items));
+        const key = getActiveStorageKey();
+        localStorage.setItem(key, JSON.stringify(items));
       } catch (err) {}
     }
 
     function loadCacheIfAny() {
       try {
+        if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+          const previewRaw = localStorage.getItem(PREVIEW_PRODUCTS_KEY);
+          if (previewRaw) {
+            const parsed = JSON.parse(previewRaw);
+            if (Array.isArray(parsed) && parsed.length) {
+              items = sortItemsList(parsed.map((r, idx) => normalizeProduct(r, idx)));
+              hasCachedProducts = true;
+              return true;
+            }
+          }
+        }
         let raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
         let fromLegacy = false;
         if (!raw) {
@@ -419,7 +560,7 @@ function toCloudProductId(rawId) {
               renderAll();
               return;
             }
-            if (!hasSeededDefaults && isAdmin && isAuthorizedAdminUser(adminUser)) {
+            if (!hasSeededDefaults && isAdmin && isAuthorizedAdminUser(adminUser) && !(typeof isPreviewEnvironment === "function" && isPreviewEnvironment())) {
               hasSeededDefaults = true;
               const seedRows = DEFAULT_ITEMS.map((d, idx) => ({
                 id: toCloudProductId(d.id ?? (idx + 1)),
@@ -461,9 +602,13 @@ function toCloudProductId(rawId) {
             hasCachedProducts = true;
             isInitialProductsLoading = false;
             markCloudCatalogInitialized();
-            items = sortItemsList(data.map((r, idx) => normalizeProduct(r, idx)));
-            saveCategoryOrder(deriveCategoryOrderFromItems(items));
-            saveCache();
+            const inPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
+            const hasExistingPreview = inPreview && !!localStorage.getItem(PREVIEW_PRODUCTS_KEY);
+            if (!hasExistingPreview) {
+              items = sortItemsList(data.map((r, idx) => normalizeProduct(r, idx)));
+              saveCategoryOrder(deriveCategoryOrderFromItems(items));
+              saveCache();
+            }
             renderAll();
           }
         } catch (err) {
@@ -1544,6 +1689,461 @@ function normalizeSpokenQuery(text) {
       </div>`;
     }
 
+    let activeLightboxProductId = null;
+    let activeLightboxSlide = 0;
+    let lightboxPhotos = [];
+    let isLightboxZoomed = false;
+
+    // Interactive Full-Screen Zoom & Pan State (1x to 3x)
+    let lbScale = 1;
+    let lbPanX = 0;
+    let lbPanY = 0;
+    let lbTouchMode = "none"; // "none" | "drag" | "pinch" | "swipe"
+    let lbPinchStartDist = 0;
+    let lbPinchStartScale = 1;
+    let lbPinchStartPanX = 0;
+    let lbPinchStartPanY = 0;
+    let lbPinchMidX = 0;
+    let lbPinchMidY = 0;
+    let lbTouchStartX = 0;
+    let lbTouchStartY = 0;
+    let lbTouchLastX = 0;
+    let lbTouchLastY = 0;
+    let lbLastTapTime = 0;
+    let lbLastTapX = 0;
+    let lbLastTapY = 0;
+    let lbMouseIsDown = false;
+    let lbMouseStartX = 0;
+    let lbMouseStartY = 0;
+
+    function clampLightboxPan() {
+      if (lbScale <= 1.02) {
+        lbScale = 1;
+        lbPanX = 0;
+        lbPanY = 0;
+        return;
+      }
+      const container = document.getElementById("lightboxViewerContainer");
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const maxPanX = Math.max(0, (rect.width * (lbScale - 1)) / 1.6);
+      const maxPanY = Math.max(0, (rect.height * (lbScale - 1)) / 1.6);
+      lbPanX = Math.max(-maxPanX, Math.min(maxPanX, lbPanX));
+      lbPanY = Math.max(-maxPanY, Math.min(maxPanY, lbPanY));
+    }
+
+    function updateLightboxTransform(animate = false) {
+      const wrap = document.getElementById("lightboxZoomWrap");
+      const zoomIcon = document.getElementById("lightboxZoomIcon");
+      const resetBadge = document.getElementById("lightboxZoomResetBadge");
+      const badgeText = document.getElementById("lightboxZoomBadgeText");
+      const prevBtn = document.getElementById("lightboxPrevBtn");
+      const nextBtn = document.getElementById("lightboxNextBtn");
+      const dotsWrap = document.getElementById("lightboxDotsWrap");
+      const overlay = document.getElementById("lightboxDetailsOverlay");
+
+      if (!wrap) return;
+
+      clampLightboxPan();
+
+      if (animate) {
+        wrap.style.transition = "transform 0.22s cubic-bezier(0.2, 0.9, 0.4, 1)";
+      } else {
+        wrap.style.transition = "none";
+      }
+
+      wrap.style.transform = `translate3d(${lbPanX}px, ${lbPanY}px, 0px) scale(${lbScale})`;
+
+      const isZoomed = lbScale > 1.05;
+      isLightboxZoomed = isZoomed;
+
+      if (isZoomed) {
+        wrap.classList.remove("cursor-zoom-in");
+        wrap.classList.add("cursor-grab");
+        if (zoomIcon) zoomIcon.textContent = "🔍−";
+        if (resetBadge) {
+          resetBadge.classList.remove("hidden");
+          if (badgeText) badgeText.textContent = `${lbScale.toFixed(1)}x (Reset)`;
+        }
+        if (overlay && !overlay.classList.contains("hidden")) {
+          overlay.dataset.wasOpenBeforeZoom = "1";
+          overlay.classList.add("hidden");
+        }
+        if (prevBtn) prevBtn.classList.add("hidden");
+        if (nextBtn) nextBtn.classList.add("hidden");
+        if (dotsWrap) dotsWrap.classList.add("hidden");
+      } else {
+        wrap.classList.remove("cursor-grab", "active:cursor-grabbing");
+        wrap.classList.add("cursor-zoom-in");
+        if (zoomIcon) zoomIcon.textContent = "🔍+";
+        if (resetBadge) resetBadge.classList.add("hidden");
+        if (overlay && overlay.dataset.wasOpenBeforeZoom === "1") {
+          delete overlay.dataset.wasOpenBeforeZoom;
+          overlay.classList.remove("hidden");
+        }
+        if (lightboxPhotos.length > 1) {
+          if (prevBtn) prevBtn.classList.remove("hidden");
+          if (nextBtn) nextBtn.classList.remove("hidden");
+          if (dotsWrap) dotsWrap.classList.remove("hidden");
+        }
+      }
+    }
+
+    function resetLightboxZoom(animate = true) {
+      lbScale = 1;
+      lbPanX = 0;
+      lbPanY = 0;
+      isLightboxZoomed = false;
+      updateLightboxTransform(animate);
+    }
+
+    function toggleLightboxZoom() {
+      if (lbScale > 1.05) {
+        resetLightboxZoom(true);
+      } else {
+        lbScale = 2.2;
+        lbPanX = 0;
+        lbPanY = 0;
+        updateLightboxTransform(true);
+      }
+    }
+
+    function toggleLightboxZoomAt(tapX, tapY) {
+      if (lbScale > 1.05) {
+        resetLightboxZoom(true);
+      } else {
+        const container = document.getElementById("lightboxViewerContainer");
+        const rect = container ? container.getBoundingClientRect() : { width: 300, height: 300, left: 0, top: 0 };
+        const relX = tapX - rect.left - rect.width / 2;
+        const relY = tapY - rect.top - rect.height / 2;
+        lbScale = 2.2;
+        lbPanX = -relX * 0.65;
+        lbPanY = -relY * 0.65;
+        updateLightboxTransform(true);
+      }
+    }
+
+    function handleLbTouchStart(e) {
+      if (!e.touches) return;
+      if (e.cancelable) e.preventDefault();
+
+      if (e.touches.length >= 2) {
+        lbTouchMode = "pinch";
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        lbPinchStartDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+        lbPinchStartScale = lbScale;
+        lbPinchStartPanX = lbPanX;
+        lbPinchStartPanY = lbPanY;
+        lbPinchMidX = (t0.clientX + t1.clientX) / 2;
+        lbPinchMidY = (t0.clientY + t1.clientY) / 2;
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        lbTouchStartX = t.clientX;
+        lbTouchStartY = t.clientY;
+        lbTouchLastX = t.clientX;
+        lbTouchLastY = t.clientY;
+        lbTouchMode = lbScale > 1.05 ? "pan" : "swipe";
+      }
+    }
+
+    function handleLbTouchMove(e) {
+      if (!e.touches) return;
+      if (e.cancelable) e.preventDefault();
+
+      if (e.touches.length >= 2) {
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const curDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+
+        // Seamless transition to pinch if second finger touched down during swipe/pan
+        if (lbTouchMode !== "pinch" || lbPinchStartDist <= 0) {
+          lbTouchMode = "pinch";
+          lbPinchStartDist = curDist;
+          lbPinchStartScale = lbScale;
+          lbPinchStartPanX = lbPanX;
+          lbPinchStartPanY = lbPanY;
+          lbPinchMidX = (t0.clientX + t1.clientX) / 2;
+          lbPinchMidY = (t0.clientY + t1.clientY) / 2;
+          return;
+        }
+
+        if (lbPinchStartDist > 0) {
+          const ratio = curDist / lbPinchStartDist;
+          lbScale = Math.max(1, Math.min(3.0, lbPinchStartScale * ratio));
+          const curMidX = (t0.clientX + t1.clientX) / 2;
+          const curMidY = (t0.clientY + t1.clientY) / 2;
+          lbPanX = lbPinchStartPanX + (curMidX - lbPinchMidX);
+          lbPanY = lbPinchStartPanY + (curMidY - lbPinchMidY);
+          updateLightboxTransform(false);
+        }
+      } else if (e.touches.length === 1 && (lbTouchMode === "pan" || lbTouchMode === "drag" || lbScale > 1.05)) {
+        const t = e.touches[0];
+        const dx = t.clientX - lbTouchLastX;
+        const dy = t.clientY - lbTouchLastY;
+        lbTouchLastX = t.clientX;
+        lbTouchLastY = t.clientY;
+        lbPanX += dx;
+        lbPanY += dy;
+        updateLightboxTransform(false);
+      }
+    }
+
+    function handleLbTouchEnd(e) {
+      if (e.touches && e.touches.length === 1) {
+        // One finger still touching down after 2-finger pinch - smoothly continue pan
+        const t = e.touches[0];
+        lbTouchLastX = t.clientX;
+        lbTouchLastY = t.clientY;
+        lbTouchStartX = t.clientX;
+        lbTouchStartY = t.clientY;
+        lbTouchMode = lbScale > 1.05 ? "pan" : "swipe";
+        if (lbScale > 1.05) {
+          updateLightboxTransform(true);
+        }
+        return;
+      }
+
+      if (lbTouchMode === "pinch") {
+        lbTouchMode = "none";
+        lbPinchStartDist = 0;
+        if (lbScale < 1.08) {
+          resetLightboxZoom(true);
+        } else if (lbScale > 3.0) {
+          lbScale = 3.0;
+          updateLightboxTransform(true);
+        } else {
+          updateLightboxTransform(true);
+        }
+        return;
+      }
+
+      if (lbTouchMode === "pan" || lbTouchMode === "drag") {
+        lbTouchMode = "none";
+        if (lbScale < 1.08) {
+          resetLightboxZoom(true);
+        } else {
+          updateLightboxTransform(true);
+        }
+        return;
+      }
+
+      if (lbTouchMode === "swipe") {
+        const now = Date.now();
+        const t = e.changedTouches ? e.changedTouches[0] : null;
+        if (t) {
+          const diffX = t.clientX - lbTouchStartX;
+          const diffY = t.clientY - lbTouchStartY;
+          const isStationary = Math.abs(diffX) < 16 && Math.abs(diffY) < 16;
+
+          if (isStationary) {
+            // Check double-tap zoom (toggle between 1x and 2.2x)
+            if (now - lbLastTapTime < 320 && Math.hypot(t.clientX - lbLastTapX, t.clientY - lbLastTapY) < 35) {
+              lbLastTapTime = 0;
+              toggleLightboxZoomAt(t.clientX, t.clientY);
+              lbTouchMode = "none";
+              return;
+            } else {
+              lbLastTapTime = now;
+              lbLastTapX = t.clientX;
+              lbLastTapY = t.clientY;
+            }
+          } else if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 35) {
+            // Horizontal swipe to slide photos when scale === 1
+            if (diffX < 0) {
+              slideLightboxPhoto(1);
+            } else {
+              slideLightboxPhoto(-1);
+            }
+          }
+        }
+        lbTouchMode = "none";
+      }
+    }
+
+    function setupLightboxTouchListeners() {
+      const viewer = document.getElementById("lightboxViewerContainer");
+      if (!viewer) return;
+
+      if (viewer.dataset.touchBound !== "1") {
+        viewer.dataset.touchBound = "1";
+        viewer.addEventListener("touchstart", handleLbTouchStart, { passive: false });
+        viewer.addEventListener("touchmove", handleLbTouchMove, { passive: false });
+        viewer.addEventListener("touchend", handleLbTouchEnd, { passive: false });
+        viewer.addEventListener("touchcancel", handleLbTouchEnd, { passive: false });
+      }
+    }
+
+    function handleLbMouseDown(e) {
+      if (lbScale > 1.05) {
+        lbMouseIsDown = true;
+        lbMouseStartX = e.clientX;
+        lbMouseStartY = e.clientY;
+        const wrap = document.getElementById("lightboxZoomWrap");
+        if (wrap) wrap.classList.add("cursor-grabbing");
+      }
+    }
+
+    function handleLbMouseMove(e) {
+      if (lbMouseIsDown && lbScale > 1.05) {
+        const dx = e.clientX - lbMouseStartX;
+        const dy = e.clientY - lbMouseStartY;
+        lbMouseStartX = e.clientX;
+        lbMouseStartY = e.clientY;
+        lbPanX += dx;
+        lbPanY += dy;
+        updateLightboxTransform(false);
+      }
+    }
+
+    function handleLbMouseUp() {
+      if (lbMouseIsDown) {
+        lbMouseIsDown = false;
+        const wrap = document.getElementById("lightboxZoomWrap");
+        if (wrap) wrap.classList.remove("cursor-grabbing");
+        updateLightboxTransform(true);
+      }
+    }
+
+    function handleLbWheel(e) {
+      if (e.cancelable) e.preventDefault();
+      const delta = e.deltaY;
+      const factor = delta < 0 ? 1.15 : 0.88;
+      lbScale = Math.max(1, Math.min(3.2, lbScale * factor));
+      if (lbScale <= 1.04) {
+        resetLightboxZoom(true);
+      } else {
+        updateLightboxTransform(true);
+      }
+    }
+
+    function handleLbDblClick(e) {
+      toggleLightboxZoomAt(e.clientX, e.clientY);
+    }
+
+    function toggleLightboxDetails(forceState) {
+      const overlay = document.getElementById("lightboxDetailsOverlay");
+      if (!overlay) return;
+      const currentState = !overlay.classList.contains("hidden");
+      const nextState = typeof forceState === "boolean" ? forceState : !currentState;
+
+      if (nextState) {
+        overlay.classList.remove("hidden");
+        overlay.dataset.userOpened = "1";
+        updateLightboxDetailsBtnLabel(true);
+      } else {
+        overlay.classList.add("hidden");
+        overlay.removeAttribute("data-user-opened");
+        updateLightboxDetailsBtnLabel(false);
+      }
+    }
+
+    function updateLightboxDetailsBtnLabel(isOpen) {
+      const label = document.getElementById("lightboxDetailsToggleLabel");
+      const btn = document.getElementById("lightboxDetailsToggleBtn");
+      if (label) label.textContent = isOpen ? "Hide Details" : "Details";
+      if (btn) {
+        if (isOpen) {
+          btn.className = "bg-amber-500 text-gray-950 font-black text-xs px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shadow";
+        } else {
+          btn.className = "bg-white/10 hover:bg-white/20 active:scale-95 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl border border-white/15 flex items-center gap-1.5 transition-all";
+        }
+      }
+    }
+
+    function renderLightboxSlide(idx) {
+      if (!lightboxPhotos.length) return;
+      activeLightboxSlide = Math.max(0, Math.min(lightboxPhotos.length - 1, idx));
+      const currentUrl = lightboxPhotos[activeLightboxSlide] || "";
+      const imgEl = document.getElementById("lightboxImg");
+      const badge = document.getElementById("lightboxSlideBadge");
+      const prevBtn = document.getElementById("lightboxPrevBtn");
+      const nextBtn = document.getElementById("lightboxNextBtn");
+      const dotsWrap = document.getElementById("lightboxDotsWrap");
+      const detailsOverlay = document.getElementById("lightboxDetailsOverlay");
+
+      resetLightboxZoom(false);
+
+      if (imgEl) {
+        imgEl.onerror = () => {
+          showToast("Photo could not be loaded", 2200, true);
+        };
+        imgEl.src = currentUrl;
+      }
+
+      const total = lightboxPhotos.length;
+      const currentProduct = activeLightboxProductId ? items.find(i => String(i.id) === String(activeLightboxProductId)) : null;
+      const hasSpecs = currentProduct ? (typeof hasAnyProductSpecs === "function" ? hasAnyProductSpecs(currentProduct) : false) : false;
+
+      if (badge) {
+        let sub = "";
+        if (hasSpecs) {
+          if (total === 3) {
+            const labels = ["Main View", "Angle View", "Detail View"];
+            sub = labels[activeLightboxSlide] ? ` • ${labels[activeLightboxSlide]}` : "";
+          } else if (total === 2) {
+            const labels = ["Main View", "Detail View"];
+            sub = labels[activeLightboxSlide] ? ` • ${labels[activeLightboxSlide]}` : "";
+          }
+        }
+        badge.textContent = `📷 ${activeLightboxSlide + 1} / ${total}${sub}`;
+      }
+
+      if (total > 1) {
+        if (prevBtn) prevBtn.classList.remove("hidden");
+        if (nextBtn) nextBtn.classList.remove("hidden");
+        if (dotsWrap) {
+          dotsWrap.classList.remove("hidden");
+          dotsWrap.innerHTML = lightboxPhotos.map((_, i) => {
+            const active = i === activeLightboxSlide;
+            return `<button type="button" onclick="renderLightboxSlide(${i})" class="${active ? 'w-4 h-2.5 rounded-full bg-amber-400' : 'w-2.5 h-2.5 rounded-full bg-white/40 hover:bg-white/70'} transition-all shadow" aria-label="Go to photo ${i + 1}"></button>`;
+          }).join("");
+        }
+      } else {
+        if (prevBtn) prevBtn.classList.add("hidden");
+        if (nextBtn) nextBtn.classList.add("hidden");
+        if (dotsWrap) dotsWrap.classList.add("hidden");
+      }
+
+      // Automatic display of details overlay on the final slide ONLY if specs exist
+      const isFinalSlide = hasSpecs && (total >= 2) && (activeLightboxSlide === total - 1);
+      if (isFinalSlide && activeLightboxProductId) {
+        toggleLightboxDetails(true);
+      } else if (!isFinalSlide && detailsOverlay && !detailsOverlay.dataset.userOpened) {
+        toggleLightboxDetails(false);
+      }
+    }
+
+    function slideLightboxPhoto(dir) {
+      if (lbScale > 1.05) return;
+      const total = lightboxPhotos.length;
+      if (total <= 1) return;
+      let next = activeLightboxSlide + dir;
+      if (next < 0) next = total - 1;
+      if (next >= total) next = 0;
+      renderLightboxSlide(next);
+    }
+
+    function updateLightboxCartAction() {
+      if (!activeLightboxProductId) return;
+      const cartWrap = document.getElementById("lightboxCartActionWrap");
+      if (!cartWrap) return;
+      const sid = escapeHtml(activeLightboxProductId);
+      const qty = cart[activeLightboxProductId] || 0;
+
+      if (qty > 0) {
+        cartWrap.innerHTML = `<div class="bg-gray-800 text-white border border-white/20 rounded-xl px-2.5 py-1.5 text-xs font-black flex items-center gap-2.5">
+          <button type="button" onclick="addCart('${sid}', -1)" class="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold" aria-label="Decrease quantity">−</button>
+          <span class="min-w-[16px] text-center">${qty}</span>
+          <button type="button" onclick="addCart('${sid}', 1)" class="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold" aria-label="Increase quantity">+</button>
+        </div>`;
+      } else {
+        cartWrap.innerHTML = `<button type="button" onclick="addCart('${sid}', 1)" class="bg-gray-800 hover:bg-gray-700 text-white text-xs font-black px-3.5 py-2 rounded-xl border border-white/20 shadow">
+          + Add to Cart
+        </button>`;
+      }
+    }
+
     function openPhotoLightboxUrl(url, title, meta) {
       const safe = sanitizeImageUrl(url);
       if (!safe) return;
@@ -1551,25 +2151,156 @@ function normalizeSpokenQuery(text) {
       const imgEl = document.getElementById("lightboxImg");
       const titleEl = document.getElementById("lightboxTitle");
       const metaEl = document.getElementById("lightboxMeta");
+      const codeEl = document.getElementById("lightboxCode");
+      const detailsBtn = document.getElementById("lightboxDetailsToggleBtn");
+      const detailsOverlay = document.getElementById("lightboxDetailsOverlay");
+      const prevBtn = document.getElementById("lightboxPrevBtn");
+      const nextBtn = document.getElementById("lightboxNextBtn");
+      const dotsWrap = document.getElementById("lightboxDotsWrap");
+      const badge = document.getElementById("lightboxSlideBadge");
+      const cartWrap = document.getElementById("lightboxCartActionWrap");
+      const waActionBtn = document.getElementById("lightboxWaActionBtn");
+
       if (!modal || !imgEl) return;
+
+      activeLightboxProductId = null;
+      lightboxPhotos = [safe];
+      activeLightboxSlide = 0;
+      resetLightboxZoom(false);
+      setupLightboxTouchListeners();
+
       imgEl.onerror = () => {
         showToast("Photo could not be loaded", 2200, true);
         closePhotoLightbox();
       };
       imgEl.src = safe;
+
       if (titleEl) titleEl.textContent = title || "Part Preview";
       if (metaEl) metaEl.textContent = meta || "";
+      if (codeEl) codeEl.classList.add("hidden");
+      if (detailsBtn) detailsBtn.classList.add("hidden");
+      if (detailsOverlay) detailsOverlay.classList.add("hidden");
+      if (prevBtn) prevBtn.classList.add("hidden");
+      if (nextBtn) nextBtn.classList.add("hidden");
+      if (dotsWrap) dotsWrap.classList.add("hidden");
+      if (badge) badge.textContent = "📷 1 / 1";
+      if (cartWrap) cartWrap.innerHTML = "";
+      if (waActionBtn) {
+        waActionBtn.href = `https://wa.me/91${WA_NUM}?text=${encodeURIComponent("Hello GHUMO BIKE STORE, I am checking this part photo.")}`;
+      }
+
       modal.classList.remove("hidden");
     }
 
-    function openPartPhotoLightbox(id) {
+    function openPartPhotoLightbox(id, initialSlide = 0) {
       const x = items.find(i => String(i.id) === String(id));
       if (!x) return;
-      const safe = sanitizeImageUrl(x.image_url || x.image || "");
-      if (!safe) return;
-      const rate = Number(x.rate ?? x.price) || 0;
-      const code = x.serial_code || x.code || "";
-      openPhotoLightboxUrl(safe, `${code ? code + " " : ""}${x.name}`, `₹${rate}${x.spec ? " • " + x.spec : ""}`);
+
+      const modal = document.getElementById("photoLightboxModal");
+      const imgEl = document.getElementById("lightboxImg");
+      const titleEl = document.getElementById("lightboxTitle");
+      const metaEl = document.getElementById("lightboxMeta");
+      const codeEl = document.getElementById("lightboxCode");
+      const detailsBtn = document.getElementById("lightboxDetailsToggleBtn");
+      const detailsOverlay = document.getElementById("lightboxDetailsOverlay");
+
+      if (!modal || !imgEl) return;
+
+      const startIdx = Math.max(0, parseInt(initialSlide, 10) || 0);
+      activeLightboxProductId = String(x.id);
+      activeLightboxSlide = startIdx;
+      resetLightboxZoom(false);
+      setupLightboxTouchListeners();
+
+      const code = x.serial_code || x.code || formatSerialCode(x.sort_order || 1);
+      const rate = Math.max(0, Number(x.rate ?? x.price) || 0);
+
+      if (codeEl) {
+        codeEl.textContent = code;
+        codeEl.classList.remove("hidden");
+      }
+      if (titleEl) titleEl.textContent = x.name || "Product Photo";
+      if (metaEl) metaEl.textContent = `₹${rate}${x.spec ? " • " + x.spec : ""}${x.category ? " • " + x.category : ""}`;
+
+      const specs = typeof deriveProductSpecs === "function" ? deriveProductSpecs(x) : {};
+      const hasSpecs = typeof hasAnyProductSpecs === "function" ? hasAnyProductSpecs(x) : false;
+
+      const bikesRow = document.getElementById("lbSpecRowBikes");
+      const matRow = document.getElementById("lbSpecRowMaterial");
+      const colRow = document.getElementById("lbSpecRowColour");
+      const warRow = document.getElementById("lbSpecRowWarranty");
+      const catSpecRow = document.getElementById("lbSpecRowCategory");
+
+      const bikesEl = document.getElementById("lbSpecBikes");
+      const matEl = document.getElementById("lbSpecMaterial");
+      const colEl = document.getElementById("lbSpecColour");
+      const warEl = document.getElementById("lbSpecWarranty");
+      const catSpecEl = document.getElementById("lbSpecCategory");
+
+      if (bikesEl) bikesEl.textContent = specs.bikes || "";
+      if (bikesRow) {
+        if (specs.bikes) bikesRow.classList.remove("hidden");
+        else bikesRow.classList.add("hidden");
+      }
+
+      if (matEl) matEl.textContent = specs.material || "";
+      if (matRow) {
+        if (specs.material) matRow.classList.remove("hidden");
+        else matRow.classList.add("hidden");
+      }
+
+      if (colEl) colEl.textContent = specs.colour || "";
+      if (colRow) {
+        if (specs.colour) colRow.classList.remove("hidden");
+        else colRow.classList.add("hidden");
+      }
+
+      if (warEl) warEl.textContent = specs.warranty || "";
+      if (warRow) {
+        if (specs.warranty) warRow.classList.remove("hidden");
+        else warRow.classList.add("hidden");
+      }
+
+      if (catSpecEl) catSpecEl.textContent = specs.categorySpec || "";
+      if (catSpecRow) {
+        if (specs.categorySpec) catSpecRow.classList.remove("hidden");
+        else catSpecRow.classList.add("hidden");
+      }
+
+      if (detailsBtn) {
+        if (hasSpecs) {
+          detailsBtn.classList.remove("hidden");
+          updateLightboxDetailsBtnLabel(false);
+        } else {
+          detailsBtn.classList.add("hidden");
+        }
+      }
+      if (detailsOverlay) {
+        detailsOverlay.classList.add("hidden");
+      }
+
+      const photos = getProductDisplaySlides(x);
+      const placeholderImg = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400" fill="#111"><rect width="400" height="400" fill="#18181b"/><text x="50%" y="46%" dominant-baseline="middle" text-anchor="middle" fill="#71717a" font-size="18" font-family="sans-serif" font-weight="bold">GHUMO BIKE STORE</text><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ef4444" font-size="13" font-family="sans-serif">Photo Available on WhatsApp</text></svg>'
+      );
+
+      if (photos.length > 0) {
+        lightboxPhotos = photos;
+      } else {
+        const single = sanitizeImageUrl(x.image_url || x.image || "");
+        lightboxPhotos = single ? [single, single] : [placeholderImg];
+      }
+
+      const waActionBtn = document.getElementById("lightboxWaActionBtn");
+      if (waActionBtn) {
+        const waMsg = encodeURIComponent(`Hello GHUMO BIKE STORE, mujhe ye product order karna hai:\n*${code} ${x.name}*\nWholesale Rate: ₹${rate}\nSpec: ${x.spec || "Standard"}\nCategory: ${x.category}`);
+        waActionBtn.href = `https://wa.me/91${WA_NUM}?text=${waMsg}`;
+      }
+
+      updateLightboxCartAction();
+      renderLightboxSlide(startIdx);
+
+      modal.classList.remove("hidden");
     }
 
     function closePhotoLightbox() {
@@ -1580,6 +2311,309 @@ function normalizeSpokenQuery(text) {
         imgEl.onerror = null;
         imgEl.src = "";
       }
+      resetLightboxZoom();
+      activeLightboxProductId = null;
+
+      // Resume 4-second auto-reset for any homepage cards currently on slide > 0
+      try {
+        Object.keys(cardSlideMap).forEach(k => {
+          if ((cardSlideMap[k] || 0) > 0) {
+            scheduleCardAutoReset(k, cardSlideMap[k]);
+          }
+        });
+      } catch (err) {}
+    }
+
+    function openProductDetailsModal(id) {
+      openPartPhotoLightbox(id);
+    }
+
+    function closeProductDetailsModal() {
+      closePhotoLightbox();
+    }
+
+    // HOMEPAGE PRODUCT CARD HORIZONTAL SCROLL SLIDER LOGIC
+    const cardSlideMap = {};
+    const cardAutoResetTimers = {};
+    const cardStepIntervals = {};
+    const cardScrollDebounceTimers = {};
+    const cardTouchStartX = {};
+    const cardTouchStartY = {};
+    const cardTouchMovedDist = {};
+    const cardTouchActive = {};
+    let cardScrollLastMovedAt = 0;
+
+    function isLightboxActive() {
+      const modal = document.getElementById("photoLightboxModal");
+      return Boolean(modal && !modal.classList.contains("hidden")) || Boolean(activeLightboxProductId);
+    }
+
+    function clearCardAutoReset(sid) {
+      if (cardAutoResetTimers[sid]) {
+        clearTimeout(cardAutoResetTimers[sid]);
+        delete cardAutoResetTimers[sid];
+      }
+      if (cardStepIntervals[sid]) {
+        clearInterval(cardStepIntervals[sid]);
+        delete cardStepIntervals[sid];
+      }
+      if (cardScrollDebounceTimers[sid]) {
+        clearTimeout(cardScrollDebounceTimers[sid]);
+        delete cardScrollDebounceTimers[sid];
+      }
+    }
+
+    function scheduleCardAutoReset(sid, targetSlide) {
+      if (cardAutoResetTimers[sid]) {
+        clearTimeout(cardAutoResetTimers[sid]);
+        delete cardAutoResetTimers[sid];
+      }
+      if (cardStepIntervals[sid]) {
+        clearInterval(cardStepIntervals[sid]);
+        delete cardStepIntervals[sid];
+      }
+
+      const el = document.getElementById(`cardScroll_${sid}`);
+      const activeSlide = typeof targetSlide === "number"
+        ? targetSlide
+        : (el && el.clientWidth ? Math.round(el.scrollLeft / el.clientWidth) : (cardSlideMap[sid] || 0));
+
+      if (activeSlide <= 0) return;
+      cardSlideMap[sid] = activeSlide;
+
+      cardAutoResetTimers[sid] = setTimeout(() => {
+        delete cardAutoResetTimers[sid];
+        if (isLightboxActive()) {
+          scheduleCardAutoReset(sid, cardSlideMap[sid] || 1);
+          return;
+        }
+        startCardReverseSteps(sid);
+      }, 4000);
+    }
+
+    function startCardReverseSteps(sid) {
+      if (cardStepIntervals[sid]) {
+        clearInterval(cardStepIntervals[sid]);
+        delete cardStepIntervals[sid];
+      }
+
+      const el = document.getElementById(`cardScroll_${sid}`);
+      if (!el || !el.clientWidth) return;
+      let curIndex = typeof cardSlideMap[sid] === "number" ? cardSlideMap[sid] : Math.round(el.scrollLeft / el.clientWidth);
+      if (curIndex <= 0) {
+        clearCardAutoReset(sid);
+        return;
+      }
+
+      // First step backward immediately
+      curIndex--;
+      cardSlideMap[sid] = curIndex;
+      el.scrollTo({ left: curIndex * el.clientWidth, behavior: "smooth" });
+      updateCardSliderIndicators(sid, curIndex);
+
+      if (curIndex <= 0) {
+        clearCardAutoReset(sid);
+        return;
+      }
+
+      // Step-by-step interval (600ms per step) until activeSlide === 0
+      cardStepIntervals[sid] = setInterval(() => {
+        if (isLightboxActive()) {
+          clearCardAutoReset(sid);
+          scheduleCardAutoReset(sid, cardSlideMap[sid] || 1);
+          return;
+        }
+        const container = document.getElementById(`cardScroll_${sid}`);
+        if (!container || !container.clientWidth) {
+          clearCardAutoReset(sid);
+          return;
+        }
+        let idx = typeof cardSlideMap[sid] === "number" ? cardSlideMap[sid] : Math.round(container.scrollLeft / container.clientWidth);
+        if (idx <= 0) {
+          clearCardAutoReset(sid);
+          return;
+        }
+        const prevIndex = idx - 1;
+        cardSlideMap[sid] = prevIndex;
+        container.scrollTo({ left: prevIndex * container.clientWidth, behavior: "smooth" });
+        updateCardSliderIndicators(sid, prevIndex);
+
+        if (prevIndex <= 0) {
+          clearCardAutoReset(sid);
+        }
+      }, 600);
+    }
+
+    function updateCardSliderIndicators(sid, activeIdx) {
+      const x = items.find(i => String(i.id) === String(sid));
+      if (!x) return;
+      const photos = getProductDisplaySlides(x);
+      if (photos.length <= 1) return;
+
+      const total = photos.length;
+      const idx = Math.max(0, Math.min(total - 1, activeIdx));
+
+      const badgeEl = document.getElementById(`cardBadge_${sid}`);
+      if (badgeEl) {
+        badgeEl.textContent = `📷 ${idx + 1}/${total}`;
+      }
+
+      const dotsEl = document.getElementById(`cardDots_${sid}`);
+      if (dotsEl) {
+        const buttons = dotsEl.querySelectorAll("button");
+        buttons.forEach((btn, pIdx) => {
+          if (pIdx === idx) {
+            btn.className = "w-4 h-1.5 rounded-full bg-amber-400 transition-all shadow-xs";
+          } else {
+            btn.className = "w-1.5 h-1.5 rounded-full bg-white/60 hover:bg-white transition-all shadow-xs";
+          }
+        });
+      }
+    }
+
+    function handleCardScrollTouchStart(sid, event) {
+      // Any onTouchStart immediately clears any running auto-return timer
+      clearCardAutoReset(sid);
+      cardTouchActive[sid] = true;
+      if (event.touches && event.touches[0]) {
+        cardTouchStartX[sid] = event.touches[0].clientX;
+        cardTouchStartY[sid] = event.touches[0].clientY;
+        cardTouchMovedDist[sid] = 0;
+      }
+    }
+
+    function handleCardScrollTouchMove(sid, event) {
+      cardScrollLastMovedAt = Date.now();
+      if (cardStepIntervals[sid]) {
+        clearCardAutoReset(sid);
+      }
+      if (event.touches && event.touches[0] && typeof cardTouchStartX[sid] === "number") {
+        const dx = event.touches[0].clientX - cardTouchStartX[sid];
+        const dy = event.touches[0].clientY - cardTouchStartY[sid];
+        cardTouchMovedDist[sid] = Math.hypot(dx, dy);
+      }
+    }
+
+    function handleCardScrollTouchEnd(sid, event) {
+      cardTouchActive[sid] = false;
+      const el = document.getElementById(`cardScroll_${sid}`);
+      if (!el || !el.clientWidth) return;
+      const activeSlide = Math.round(el.scrollLeft / el.clientWidth);
+      cardSlideMap[sid] = activeSlide;
+      updateCardSliderIndicators(sid, activeSlide);
+
+      if (activeSlide > 0) {
+        scheduleCardAutoReset(sid, activeSlide);
+      }
+    }
+
+    function handleCardScroll(sid, event) {
+      cardScrollLastMovedAt = Date.now();
+      const el = event.currentTarget || document.getElementById(`cardScroll_${sid}`);
+      if (!el || !el.clientWidth) return;
+
+      // If user is actively touching or scrolling while reverse interval is running, cancel reverse
+      if (cardTouchActive[sid] && cardStepIntervals[sid]) {
+        clearCardAutoReset(sid);
+      }
+
+      const activeSlide = Math.round(el.scrollLeft / el.clientWidth);
+      cardSlideMap[sid] = activeSlide;
+      updateCardSliderIndicators(sid, activeSlide);
+
+      // Debounce check: when scrolling settles
+      if (cardScrollDebounceTimers[sid]) {
+        clearTimeout(cardScrollDebounceTimers[sid]);
+      }
+      cardScrollDebounceTimers[sid] = setTimeout(() => {
+        delete cardScrollDebounceTimers[sid];
+        const currentActive = Math.round(el.scrollLeft / el.clientWidth);
+        cardSlideMap[sid] = currentActive;
+        updateCardSliderIndicators(sid, currentActive);
+        if (currentActive > 0 && !cardAutoResetTimers[sid] && !cardStepIntervals[sid] && !cardTouchActive[sid]) {
+          scheduleCardAutoReset(sid, currentActive);
+        }
+      }, 180);
+    }
+
+    function scrollCardPhoto(sid, dir, event) {
+      if (event) {
+        event.stopPropagation();
+        event.preventDefault();
+      }
+      // Any arrow click immediately clears running timer
+      clearCardAutoReset(sid);
+      const el = document.getElementById(`cardScroll_${sid}`);
+      if (!el || !el.clientWidth) return;
+      const x = items.find(i => String(i.id) === String(sid));
+      if (!x) return;
+      const photos = getProductDisplaySlides(x);
+      if (photos.length <= 1) return;
+
+      const cur = typeof cardSlideMap[sid] === "number" ? cardSlideMap[sid] : Math.round(el.scrollLeft / el.clientWidth);
+      let next = cur + dir;
+      if (next < 0) next = photos.length - 1;
+      if (next >= photos.length) next = 0;
+
+      cardSlideMap[sid] = next;
+      el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
+      updateCardSliderIndicators(sid, next);
+
+      if (next > 0) {
+        scheduleCardAutoReset(sid, next);
+      }
+    }
+
+    function scrollCardToSlide(sid, targetIdx, event) {
+      if (event) {
+        event.stopPropagation();
+        event.preventDefault();
+      }
+      clearCardAutoReset(sid);
+      const el = document.getElementById(`cardScroll_${sid}`);
+      if (!el || !el.clientWidth) return;
+
+      const next = Math.max(0, targetIdx);
+      cardSlideMap[sid] = next;
+      el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
+      updateCardSliderIndicators(sid, next);
+
+      if (next > 0) {
+        scheduleCardAutoReset(sid, next);
+      }
+    }
+
+    function handleCardSlideClick(sid, pIdx, event) {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      const moved = cardTouchMovedDist[sid] || 0;
+      if (moved > 10 || (Date.now() - cardScrollLastMovedAt < 250)) {
+        return;
+      }
+      clearCardAutoReset(sid);
+      openPartPhotoLightbox(sid, pIdx);
+    }
+
+    // Aliases for compatibility
+    function slideCardPhoto(sid, dir, e) {
+      scrollCardPhoto(sid, dir, e);
+    }
+    function setCardPhotoSlide(sid, targetIdx, e) {
+      scrollCardToSlide(sid, targetIdx, e);
+    }
+    function handleCardTouchStart(sid, e) {
+      handleCardScrollTouchStart(sid, e);
+    }
+    function handleCardTouchMove(sid, e) {
+      handleCardScrollTouchMove(sid, e);
+    }
+    function handleCardTouchEnd(sid, e) {
+      handleCardScrollTouchEnd(sid, e);
+    }
+    function handleCardImageClick(sid, e) {
+      handleCardSlideClick(sid, cardSlideMap[sid] || 0, e);
     }
 
     document.addEventListener("keydown", (ev) => {
@@ -1588,8 +2622,31 @@ function normalizeSpokenQuery(text) {
         closePhotoLightbox();
         if (typeof closeLoginModal === "function") closeLoginModal();
         if (typeof closePartForm === "function" && !isSavingPart) closePartForm();
+      } else if (isLightboxActive()) {
+        if (ev.key === "ArrowLeft") {
+          slideLightboxPhoto(-1);
+        } else if (ev.key === "ArrowRight") {
+          slideLightboxPhoto(1);
+        }
       }
     });
+
+    document.addEventListener("contextmenu", (ev) => {
+      if (ev.target && ev.target.closest) {
+        const btn = ev.target.closest("button[data-id][onclick*='openPartPhotoLightbox'], button[data-id][onclick*='handleCardImageClick'], [id^='cardSliderWrap_']");
+        if (btn) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          return false;
+        }
+        const lb = ev.target.closest("#lightboxViewerContainer");
+        if (lb) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          return false;
+        }
+      }
+    }, { capture: true });
 
     // SMART TYPO-TOLERANT FUZZY SEARCH & DYNAMIC AUTOCOMPLETE
 
@@ -2054,6 +3111,10 @@ function tokenize(str) {
 
     function renderAll() {
       document.getElementById("adminBar").classList.toggle("hidden", !isAdmin);
+      const previewBadge = document.getElementById("previewSandboxBadge");
+      if (previewBadge) {
+        previewBadge.classList.toggle("hidden", !isAdmin || !(typeof isPreviewEnvironment === "function" && isPreviewEnvironment()));
+      }
       updateSyncAllButtonLabel();
       const headerCartBtn = document.getElementById("headerCartBtn");
       if (headerCartBtn) headerCartBtn.classList.toggle("hidden", isAdmin);
@@ -2245,9 +3306,106 @@ function tokenize(str) {
         const qty = cart[String(i.id)] || 0;
         const vis = i.visible !== false;
         const rate = Math.max(0, Number(i.rate ?? i.price) || 0);
+        const hasCustomMrp = Boolean(Number(i.mrp) && Number(i.mrp) > rate);
+        const mrp = hasCustomMrp
+          ? Number(i.mrp)
+          : (Math.round((rate * 1.35) / 5) * 5 || Math.round(rate * 1.35));
+        const savings = Math.max(0, mrp - rate);
+        const discountPercent = mrp > rate ? Math.round(((mrp - rate) / mrp) * 100) : 0;
         const imgUrl = sanitizeImageUrl(i.image_url || i.image || "");
         const visBusy = busyPartOps.has(`vis:${i.id}`);
         const photoBusy = busyPartOps.has(`photo:${i.id}`);
+        const photos = getProductDisplaySlides(i);
+        const hasMultiple = photos.length > 1;
+        const primaryImg = photos[0] || imgUrl;
+        const activeIdx = hasMultiple ? Math.min((cardSlideMap[sid] || 0), photos.length - 1) : 0;
+        if (hasMultiple) {
+          cardSlideMap[sid] = activeIdx;
+          if (activeIdx > 0 && !cardAutoResetTimers[sid]) {
+            scheduleCardAutoReset(sid, activeIdx);
+          }
+        }
+        const specs = typeof deriveProductSpecs === "function" ? deriveProductSpecs(i) : {};
+        const hasSpecs = typeof hasAnyProductSpecs === "function" ? hasAnyProductSpecs(i) : false;
+
+        let photoSection = "";
+        if (hasMultiple) {
+          photoSection = `<div id="cardSliderWrap_${sid}" class="relative w-full max-w-[400px] mx-auto aspect-square bg-gray-50 rounded-xl overflow-hidden mb-2.5 border border-gray-100 no-select select-none">
+            <div id="cardScroll_${sid}" 
+                 onscroll="handleCardScroll('${sid}', event)" 
+                 ontouchstart="handleCardScrollTouchStart('${sid}', event)" 
+                 ontouchmove="handleCardScrollTouchMove('${sid}', event)" 
+                 ontouchend="handleCardScrollTouchEnd('${sid}', event)" 
+                 class="w-full h-full flex overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar" 
+                 style="-webkit-overflow-scrolling: touch; scrollbar-width: none; -ms-overflow-style: none; touch-action: pan-y pan-x;">
+              ${photos.map((photoUrl, pIdx) => {
+                const isFinal = hasSpecs && (pIdx === photos.length - 1);
+                return `
+                <div class="relative w-full h-full shrink-0 snap-center snap-always flex items-center justify-center">
+                  <button type="button" data-id="${sid}" onclick="handleCardSlideClick('${sid}', ${pIdx}, event)" oncontextmenu="return false;" aria-label="Zoom part photo ${pIdx + 1}" class="w-full h-full block cursor-zoom-in active:opacity-95 transition-opacity" style="-webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: pan-y pan-x;">
+                    <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(i.name)} photo ${pIdx + 1}" draggable="false" oncontextmenu="return false;" class="w-full h-full object-cover pointer-events-none select-none" onerror="handleImgError(this)" />
+                  </button>
+                  ${isFinal ? `
+                  <div id="cardOverlay_${sid}" class="absolute inset-y-0 left-0 w-[55%] bg-gradient-to-r from-black/85 via-black/50 to-transparent p-3 sm:p-3.5 flex flex-col justify-center text-white z-10 pointer-events-none select-none transition-all duration-200">
+                    <div class="space-y-2.5 leading-tight">
+                      ${specs.bikes ? `
+                      <div>
+                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Compatible Bike</div>
+                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.bikes)}</div>
+                      </div>
+                      ` : ''}
+                      ${specs.material ? `
+                      <div>
+                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Material &amp; Grade</div>
+                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.material)}</div>
+                      </div>
+                      ` : ''}
+                      ${specs.colour ? `
+                      <div>
+                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Colour &amp; Finish</div>
+                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.colour)}</div>
+                      </div>
+                      ` : ''}
+                      ${specs.warranty ? `
+                      <div>
+                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Warranty</div>
+                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.warranty)}</div>
+                      </div>
+                      ` : ''}
+                      ${specs.categorySpec ? `
+                      <div>
+                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Category</div>
+                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.categorySpec)}</div>
+                      </div>
+                      ` : ''}
+                    </div>
+                  </div>
+                  ` : ''}
+                </div>`;
+              }).join("")}
+            </div>
+            <div class="absolute top-2 right-2 bg-black/65 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow pointer-events-none flex items-center gap-1 z-10">
+              <span id="cardBadge_${sid}">📷 1/${photos.length}</span>
+            </div>
+            <button type="button" onclick="scrollCardPhoto('${sid}', -1, event)" aria-label="Previous photo" class="absolute left-1 top-1/2 -translate-y-1/2 w-7 h-10 flex items-center justify-center text-white/95 hover:text-white active:scale-90 transition z-10 select-none">
+              <svg class="w-5 h-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <button type="button" onclick="scrollCardPhoto('${sid}', 1, event)" aria-label="Next photo" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-10 flex items-center justify-center text-white/95 hover:text-white active:scale-90 transition z-10 select-none">
+              <svg class="w-5 h-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            <div id="cardDots_${sid}" class="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/40 backdrop-blur-xs z-10 pointer-events-auto">
+              ${photos.map((_, pIdx) => `
+                <button type="button" onclick="scrollCardToSlide('${sid}', ${pIdx}, event)" class="${pIdx === 0 ? 'w-4 h-1.5 rounded-full bg-amber-400' : 'w-1.5 h-1.5 rounded-full bg-white/60 hover:bg-white'} transition-all shadow-xs" aria-label="Slide ${pIdx + 1}"></button>
+              `).join('')}
+            </div>
+          </div>`;
+        } else if (primaryImg) {
+          photoSection = `<button type="button" data-id="${sid}" onclick="openPartPhotoLightbox(this.dataset.id, 0)" oncontextmenu="return false;" aria-label="Zoom part photo" class="block w-full max-w-[400px] mx-auto aspect-square bg-gray-50 rounded-xl overflow-hidden mb-2.5 border border-gray-100 cursor-zoom-in no-select active:scale-[0.99] transition-transform" style="-webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;"><img src="${escapeHtml(primaryImg)}" alt="${escapeHtml(i.name)}" draggable="false" oncontextmenu="return false;" class="w-full h-full object-cover pointer-events-none select-none" onerror="handleImgError(this)" /></button>`;
+        }
         return `<div class="bg-white rounded-2xl p-3 border ${!vis?'border-red-400 bg-red-50/40':'border-gray-200'}">
           <div class="flex justify-between items-center gap-1.5 mb-1.5">
             <div class="flex items-center gap-1.5 flex-wrap">
@@ -2262,12 +3420,23 @@ function tokenize(str) {
             </div>
             <span class="text-[10px] text-gray-500 font-semibold shrink-0">${escapeHtml(i.category)}</span>
           </div>
-          ${imgUrl ? `<button type="button" data-id="${sid}" onclick="openPartPhotoLightbox(this.dataset.id)" aria-label="Zoom part photo" class="block w-full max-w-[400px] mx-auto aspect-square bg-gray-50 rounded-xl overflow-hidden mb-2.5 border border-gray-100 cursor-zoom-in"><img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(i.name)}" class="w-full h-full object-cover" onerror="handleImgError(this)" /></button>` : ''}
+          ${photoSection}
           <div class="text-sm font-extrabold text-gray-900">${escapeHtml(i.name)}</div>
           <div class="text-[10px] text-emerald-800 bg-emerald-50 inline-block px-2 py-0.5 rounded font-bold mt-1">• ${escapeHtml(i.spec)}</div>
-          <div class="mt-2.5 pt-2 border-t flex justify-between items-center">
-            <div class="text-base font-extrabold text-red-600">₹${rate}</div>
-            <div class="flex items-center gap-1.5">
+          <div class="mt-2.5 pt-2 border-t flex justify-between items-center gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-baseline gap-1.5 flex-wrap">
+                <span class="text-lg font-extrabold text-red-600 leading-tight">₹${rate}</span>
+                ${mrp > rate ? `<span class="line-through text-xs text-gray-400 font-normal">₹${mrp}</span>` : ''}
+              </div>
+              ${savings > 0 ? `
+                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                  <span class="bg-red-600 text-white text-[11px] font-bold px-1.5 py-0.5 rounded leading-none shrink-0">${discountPercent}% OFF</span>
+                  <span class="bg-green-100 text-green-700 border border-green-300 text-[11px] font-bold px-1.5 py-0.5 rounded leading-none shrink-0">Save ₹${savings}</span>
+                </div>
+              ` : ''}
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
               ${isAdmin
                 ? `<button type="button" data-id="${sid}" onclick="askDeletePart(this.dataset.id)" class="bg-red-50 text-red-600 text-xs px-2.5 py-1.5 rounded-lg font-bold" title="Delete part">🗑️</button>`
                 : `
@@ -2459,6 +3628,9 @@ function tokenize(str) {
       saveCartStorage();
       renderCatalog();
       updateCartBar();
+      if (typeof updateDetailModalCart === "function") {
+        updateDetailModalCart();
+      }
       const drawer = document.getElementById("cartDrawerModal");
       if (drawer && !drawer.classList.contains("hidden")) {
         renderCartDrawer();
@@ -2476,6 +3648,9 @@ function tokenize(str) {
         saveCartStorage();
         renderCatalog();
         updateCartBar();
+        if (typeof updateDetailModalCart === "function") {
+          updateDetailModalCart();
+        }
         const drawer = document.getElementById("cartDrawerModal");
         if (drawer && !drawer.classList.contains("hidden")) {
           renderCartDrawer();
@@ -3178,4 +4353,48 @@ function tokenize(str) {
     window.openSingleOrderCheckout = openSingleOrderCheckout;
     window.sendWhatsAppOrder = sendWhatsAppOrder;
     window.completeFallbackWhatsAppOrder = completeFallbackWhatsAppOrder;
+
+    window.openPartPhotoLightbox = openPartPhotoLightbox;
+    window.closePhotoLightbox = closePhotoLightbox;
+    window.openPhotoLightboxUrl = openPhotoLightboxUrl;
+    window.toggleLightboxDetails = toggleLightboxDetails;
+    window.toggleLightboxZoom = toggleLightboxZoom;
+    window.resetLightboxZoom = resetLightboxZoom;
+    window.toggleLightboxZoomAt = toggleLightboxZoomAt;
+    window.handleLbTouchStart = handleLbTouchStart;
+    window.handleLbTouchMove = handleLbTouchMove;
+    window.handleLbTouchEnd = handleLbTouchEnd;
+    window.handleLbMouseDown = handleLbMouseDown;
+    window.handleLbMouseMove = handleLbMouseMove;
+    window.handleLbMouseUp = handleLbMouseUp;
+    window.handleLbWheel = handleLbWheel;
+    window.handleLbDblClick = handleLbDblClick;
+    window.handleLightboxImageClick = toggleLightboxZoom;
+    window.handleLightboxTouchStart = handleLbTouchStart;
+    window.handleLightboxTouchEnd = handleLbTouchEnd;
+    window.slideLightboxPhoto = slideLightboxPhoto;
+    window.renderLightboxSlide = renderLightboxSlide;
+    window.updateLightboxCartAction = updateLightboxCartAction;
+    window.updateDetailModalCart = updateLightboxCartAction;
+
+    window.openProductDetailsModal = openPartPhotoLightbox;
+    window.closeProductDetailsModal = closePhotoLightbox;
+    window.slideProductPhoto = slideLightboxPhoto;
+    window.goToProductSlide = renderLightboxSlide;
+    window.handleSliderTouchStart = handleLbTouchStart;
+    window.handleSliderTouchEnd = handleLbTouchEnd;
+    window.getPartPhotos = getPartPhotos;
+    window.handleCardTouchStart = handleCardTouchStart;
+    window.handleCardTouchEnd = handleCardTouchEnd;
+    window.handleCardImageClick = handleCardImageClick;
+    window.handleCardScroll = handleCardScroll;
+    window.handleCardScrollTouchStart = handleCardScrollTouchStart;
+    window.handleCardScrollTouchEnd = handleCardScrollTouchEnd;
+    window.scrollCardPhoto = scrollCardPhoto;
+    window.scrollCardToSlide = scrollCardToSlide;
+    window.handleCardSlideClick = handleCardSlideClick;
+    window.slideCardPhoto = slideCardPhoto;
+    window.setCardPhotoSlide = setCardPhotoSlide;
+    window.getProductDisplaySlides = getProductDisplaySlides;
+
 

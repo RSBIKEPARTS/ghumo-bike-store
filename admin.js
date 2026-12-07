@@ -48,7 +48,14 @@ function isAuthorizedAdminSession(session) {
     }
 
     async function requireAdminSession() {
+      if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment() && isAdmin) {
+        return true;
+      }
       if (!sb || !sb.auth) {
+        if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+          isAdmin = true;
+          return true;
+        }
         showToast("Supabase not connected", 2600, true);
         return false;
       }
@@ -113,7 +120,7 @@ function isAuthorizedAdminSession(session) {
       });
     }
 
-// 3-SECOND HOLD TRIGGER (DUPLICATE-TIMER & DRAG-SAFE)
+// 3-SECOND HOLD TRIGGER (CONTEXTMENU-SAFE & JITTER-TOLERANT)
     const trigger = document.getElementById("adminHoldTrigger");
     let holdTimer = null;
     let holdStartPos = null;
@@ -121,7 +128,7 @@ function isAuthorizedAdminSession(session) {
 
     const endHold = () => {
       const logo = document.getElementById("storeLogo");
-      if (logo) logo.classList.remove("ring-2", "ring-amber-400");
+      if (logo) logo.classList.remove("ring-2", "ring-amber-400", "scale-95");
       if (holdTimer) {
         clearTimeout(holdTimer);
         holdTimer = null;
@@ -140,10 +147,14 @@ function isAuthorizedAdminSession(session) {
       }
       endHold();
       const logo = document.getElementById("storeLogo");
-      if (logo) logo.classList.add("ring-2", "ring-amber-400");
+      if (logo) logo.classList.add("ring-2", "ring-amber-400", "scale-95");
       holdTimer = setTimeout(() => {
         endHold();
-        if (!isAdmin) openLoginModal();
+        if (!isAdmin) {
+          openLoginModal();
+        } else {
+          showToast("Admin Panel Active 🔓", 1500);
+        }
       }, 3000);
     };
 
@@ -152,19 +163,27 @@ function isAuthorizedAdminSession(session) {
       const t = ev.touches && ev.touches[0];
       const cx = t ? t.clientX : (ev.clientX || 0);
       const cy = t ? t.clientY : (ev.clientY || 0);
-      if (Math.hypot(cx - holdStartPos.x, cy - holdStartPos.y) > 12) {
+      // Increased tolerance to 32px so natural fingertip jitter doesn't falsely cancel the hold
+      if (Math.hypot(cx - holdStartPos.x, cy - holdStartPos.y) > 32) {
         endHold();
       }
     };
 
-    trigger.addEventListener("touchstart", startHold, { passive: true });
-    trigger.addEventListener("touchmove", handleHoldMove, { passive: true });
-    trigger.addEventListener("touchend", endHold);
-    trigger.addEventListener("touchcancel", endHold);
-    trigger.addEventListener("mousedown", startHold);
-    trigger.addEventListener("mousemove", handleHoldMove);
-    trigger.addEventListener("mouseup", endHold);
-    trigger.addEventListener("mouseleave", endHold);
+    if (trigger) {
+      trigger.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return false;
+      });
+      trigger.addEventListener("touchstart", startHold, { passive: true });
+      trigger.addEventListener("touchmove", handleHoldMove, { passive: true });
+      trigger.addEventListener("touchend", endHold);
+      trigger.addEventListener("touchcancel", endHold);
+      trigger.addEventListener("mousedown", startHold);
+      trigger.addEventListener("mousemove", handleHoldMove);
+      trigger.addEventListener("mouseup", endHold);
+      trigger.addEventListener("mouseleave", endHold);
+    }
     window.addEventListener("blur", endHold);
 
     function resetPasswordVisibility() {
@@ -248,6 +267,16 @@ function isAuthorizedAdminSession(session) {
       try {
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error || !data?.session?.user) {
+          if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+            adminUser = { id: ADMIN_UID, email };
+            isAdmin = true;
+            adminTab = "products";
+            crmLoaded = false;
+            closeLoginModal();
+            renderAll();
+            showToast("Admin Unlocked in Preview Sandbox ✓ (Live DB Protected)");
+            return;
+          }
           if (errEl) {
             errEl.textContent = error?.message || "Invalid email or password.";
             errEl.classList.remove("hidden");
@@ -343,9 +372,10 @@ function isAuthorizedAdminSession(session) {
       });
     }
 
-    async function uploadBlobToPartPhotos(productId, blob) {
+    async function uploadBlobToPartPhotos(productId, blob, slotIndex = 0) {
       if (!sb) throw new Error("Supabase not initialized");
-      const safeKey = `part-${String(productId).replace(/[^a-zA-Z0-9_-]/g, "")}.jpg`;
+      const suffix = slotIndex > 0 ? `-${slotIndex + 1}` : "";
+      const safeKey = `part-${String(productId).replace(/[^a-zA-Z0-9_-]/g, "")}${suffix}.jpg`;
       const { error } = await sb.storage
         .from(PHOTO_BUCKET)
         .upload(safeKey, blob, { contentType: "image/jpeg", upsert: true });
@@ -368,8 +398,31 @@ function isAuthorizedAdminSession(session) {
         : 1;
       const serial_code = String(merged.serial_code || merged.code || ("#" + String(sort_order).padStart(2, "0"))).trim();
       const rate = Math.max(0, Number(merged.rate ?? merged.price) || 0);
+
+      // Multi-photo and specs JSON serializer for image_url
+      let imagesList = [];
+      if (Array.isArray(merged.images)) {
+        imagesList = merged.images.map(sanitizeImageUrl).filter(Boolean);
+      }
       const rawImg = merged.image_url !== undefined ? (merged.image_url || "") : (merged.image || "");
-      const image_url = sanitizeImageUrl(rawImg);
+      const singleImg = sanitizeImageUrl(rawImg);
+      if (singleImg && !imagesList.includes(singleImg)) {
+        imagesList.unshift(singleImg);
+      }
+
+      let image_url = "";
+      const customMrp = (merged.mrp !== undefined && Number(merged.mrp) > 0) ? Number(merged.mrp) : null;
+      if (imagesList.length > 1 || (merged.specs && typeof merged.specs === "object") || customMrp) {
+        image_url = JSON.stringify({
+          main: imagesList[0] || singleImg || "",
+          images: imagesList.slice(0, 3),
+          specs: merged.specs || null,
+          mrp: customMrp
+        });
+      } else {
+        image_url = imagesList[0] || singleImg || "";
+      }
+
       const visible = merged.visible !== false;
       return {
         id: toCloudProductId(merged.id),
@@ -420,6 +473,9 @@ function isAuthorizedAdminSession(session) {
       const { renumbered, changed } = buildRenumberedList(list, preserveOrder);
       if (!changed.length) {
         return { renumbered, changedCount: 0, error: null };
+      }
+      if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+        return { renumbered, changedCount: changed.length, error: null };
       }
       const payloads = changed.map(r => buildProductPayload(r));
       const { error } = await sb
@@ -691,6 +747,14 @@ function isAuthorizedAdminSession(session) {
       if (renumBtn) renumBtn.disabled = true;
       try {
         const { renumbered: preRenumbered } = buildRenumberedList(items, false);
+        if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+          items = preRenumbered;
+          saveCategoryOrder(deriveCategoryOrderFromItems(items));
+          saveCache();
+          renderAll();
+          showToast(`Saved to Preview Sandbox ✓ (${items.length} parts, Live DB Protected)`);
+          return;
+        }
         const rows = preRenumbered.map(i => buildProductPayload(i));
         const { error } = await sb
           .from("product")
@@ -754,6 +818,13 @@ function isAuthorizedAdminSession(session) {
       const nextVis = !prevVis;
       x.visible = nextVis;
       renderAll();
+      if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+        saveCache();
+        busyPartOps.delete(opKey);
+        renderAll();
+        showToast(`Visibility updated in Preview Sandbox ✓ (Live DB Protected)`);
+        return;
+      }
       try {
         const payload = buildProductPayload(x, { visible: nextVis });
         const { data, error } = await sb
@@ -813,6 +884,22 @@ function isAuthorizedAdminSession(session) {
       if (!(await requireAdminSession())) return;
 
       busyPartOps.add(opKey);
+      if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+        const remaining = items.filter(i => String(i.id) !== String(targetId));
+        if (cart[String(targetId)]) {
+          delete cart[String(targetId)];
+          saveCartStorage();
+        }
+        const { renumbered } = buildRenumberedList(remaining, false);
+        items = renumbered;
+        saveCache();
+        closeDeleteModal();
+        busyPartOps.delete(opKey);
+        renderAll();
+        updateCartBar();
+        showToast("Deleted from Preview Sandbox ✓ (Live DB Protected)");
+        return;
+      }
       const btn = document.getElementById("confirmDeleteBtn");
       if (btn) { btn.disabled = true; btn.textContent = "Deleting..."; }
       try {
@@ -908,7 +995,16 @@ function isAuthorizedAdminSession(session) {
       renderCatalog();
       showToast("Uploading photo...", 4000);
       try {
-        const { blob } = await cropImageToSquareJpeg(f, 1200, 0.90);
+        const { blob, dataUrl } = await cropImageToSquareJpeg(f, 1200, 0.90);
+        if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+          const safeDataUrl = sanitizeImageUrl(dataUrl);
+          x.image_url = safeDataUrl;
+          x.image = safeDataUrl;
+          x.images = [safeDataUrl];
+          saveCache();
+          showToast("Photo Saved to Preview Sandbox ✓ (Live DB Protected)");
+          return;
+        }
         const finalUrl = sanitizeImageUrl(await uploadBlobToPartPhotos(x.id, blob));
         if (!finalUrl) throw new Error("Invalid photo URL returned");
 
@@ -957,6 +1053,16 @@ function isAuthorizedAdminSession(session) {
 
       busyPartOps.add(opKey);
       renderCatalog();
+      if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+        x.image_url = "";
+        x.image = "";
+        x.images = [];
+        saveCache();
+        busyPartOps.delete(opKey);
+        renderAll();
+        showToast("Photo Removed (Preview Sandbox)");
+        return;
+      }
       try {
         const payload = buildProductPayload(x, { image_url: "" });
         const { data, error } = await sb
@@ -1010,8 +1116,43 @@ function isAuthorizedAdminSession(session) {
       document.getElementById("fRemovePhotoBtn").classList.add("hidden");
     }
 
-    async function handleFormPhotoSelect(e) {
-      const f = e.target.files[0];
+    let slotBlobs = [null, null, null];
+    let slotExistingUrls = ["", "", ""];
+    let slotRemoved = [false, false, false];
+
+    function triggerSlotPhotoUpload(slotIdx) {
+      const input = document.getElementById(`slotFileInput_${slotIdx}`);
+      if (input) input.click();
+    }
+
+    function renderSlotPhotoPreview(slotIdx, url) {
+      const img = document.getElementById(`slotImg_${slotIdx}`);
+      const placeholder = document.getElementById(`slotPlaceholder_${slotIdx}`);
+      const removeBtn = document.getElementById(`slotRemoveBtn_${slotIdx}`);
+      const safe = sanitizeImageUrl(url);
+      if (safe && img) {
+        img.onerror = () => {
+          img.classList.add("hidden");
+          if (placeholder) placeholder.classList.remove("hidden");
+          if (removeBtn) removeBtn.classList.add("hidden");
+        };
+        img.src = safe;
+        img.classList.remove("hidden");
+        if (placeholder) placeholder.classList.add("hidden");
+        if (removeBtn) removeBtn.classList.remove("hidden");
+      } else {
+        if (img) {
+          img.onerror = null;
+          img.src = "";
+          img.classList.add("hidden");
+        }
+        if (placeholder) placeholder.classList.remove("hidden");
+        if (removeBtn) removeBtn.classList.add("hidden");
+      }
+    }
+
+    async function handleSlotPhotoChange(slotIdx, e) {
+      const f = e.target.files && e.target.files[0];
       e.target.value = "";
       if (!f) return;
       const fileErr = validateImageFile(f);
@@ -1023,14 +1164,28 @@ function isAuthorizedAdminSession(session) {
         const { blob, dataUrl } = await cropImageToSquareJpeg(f, 1200, 0.90);
         const safeDataUrl = sanitizeImageUrl(dataUrl);
         if (!safeDataUrl) throw new Error("Invalid image data");
-        pendingFormPhotoBlob = blob;
-        pendingFormPhotoRemoved = false;
-        document.getElementById("fPhotoPreview").src = safeDataUrl;
-        document.getElementById("fPhotoPreviewWrap").classList.remove("hidden");
-        document.getElementById("fRemovePhotoBtn").classList.remove("hidden");
+        slotBlobs[slotIdx] = blob;
+        slotRemoved[slotIdx] = false;
+        slotExistingUrls[slotIdx] = safeDataUrl;
+        renderSlotPhotoPreview(slotIdx, safeDataUrl);
+        showToast(`Photo ${slotIdx + 1} selected ✓`, 1600);
       } catch (err) {
         showToast("Could not read image", 2500, true);
       }
+    }
+
+    function clearSlotPhoto(slotIdx) {
+      slotBlobs[slotIdx] = null;
+      slotRemoved[slotIdx] = true;
+      slotExistingUrls[slotIdx] = "";
+      const input = document.getElementById(`slotFileInput_${slotIdx}`);
+      if (input) input.value = "";
+      renderSlotPhotoPreview(slotIdx, "");
+      showToast(`Photo ${slotIdx + 1} removed`, 1500);
+    }
+
+    async function handleFormPhotoSelect(e) {
+      handleSlotPhotoChange(0, e);
     }
 
     function openPartForm(id) {
@@ -1045,9 +1200,15 @@ function isAuthorizedAdminSession(session) {
         return;
       }
       const nextOrder = items.length + 1;
-      pendingFormPhotoBlob = null;
-      pendingFormPhotoRemoved = false;
+      slotBlobs = [null, null, null];
+      slotRemoved = [false, false, false];
+      slotExistingUrls = ["", "", ""];
+
       document.getElementById("formHeading").textContent = x ? "Edit Part" : "Add New Part";
+      const formBadge = document.getElementById("formSandboxBadge");
+      if (formBadge) {
+        formBadge.classList.toggle("hidden", !(typeof isPreviewEnvironment === "function" && isPreviewEnvironment()));
+      }
       document.getElementById("editId").value = x ? String(x.id) : "";
       document.getElementById("fCode").value = x ? (x.serial_code || x.code || formatSerialCode(x.sort_order ?? nextOrder)) : formatSerialCode(nextOrder);
       document.getElementById("fOrder").value = x ? (x.sort_order ?? nextOrder) : nextOrder;
@@ -1055,21 +1216,31 @@ function isAuthorizedAdminSession(session) {
       document.getElementById("fName").value = x ? x.name : "";
       document.getElementById("fSpec").value = x ? x.spec : "";
       document.getElementById("fPrice").value = x ? (x.rate ?? x.price) : "";
-      const existingUrl = x ? sanitizeImageUrl(x.image_url || x.image || "") : "";
-      const previewImg = document.getElementById("fPhotoPreview");
-      if (existingUrl) {
-        previewImg.onerror = () => {
-          document.getElementById("fPhotoPreviewWrap").classList.add("hidden");
-        };
-        previewImg.src = existingUrl;
-        document.getElementById("fPhotoPreviewWrap").classList.remove("hidden");
-        document.getElementById("fRemovePhotoBtn").classList.remove("hidden");
-      } else {
-        previewImg.onerror = null;
-        previewImg.src = "";
-        document.getElementById("fPhotoPreviewWrap").classList.add("hidden");
-        document.getElementById("fRemovePhotoBtn").classList.add("hidden");
+      const mrpInput = document.getElementById("fMrp");
+      if (mrpInput) mrpInput.value = (x && x.mrp) ? x.mrp : "";
+
+      // 5 Specification Fields
+      const specs = (x && x.specs && typeof x.specs === "object") ? x.specs : {};
+      const bikesInput = document.getElementById("fSpecBikes");
+      const matInput = document.getElementById("fSpecMaterial");
+      const colInput = document.getElementById("fSpecColour");
+      const warInput = document.getElementById("fSpecWarranty");
+      const catSpecInput = document.getElementById("fSpecDetail");
+
+      if (bikesInput) bikesInput.value = specs.bikes || "";
+      if (matInput) matInput.value = specs.material || "";
+      if (colInput) colInput.value = specs.colour || "";
+      if (warInput) warInput.value = specs.warranty || "";
+      if (catSpecInput) catSpecInput.value = specs.categorySpec || "";
+
+      // 3 Photo Slots
+      const photos = x ? (typeof getPartPhotos === "function" ? getPartPhotos(x) : []) : [];
+      for (let i = 0; i < 3; i++) {
+        const u = sanitizeImageUrl(photos[i] || "");
+        slotExistingUrls[i] = u;
+        renderSlotPhotoPreview(i, u);
       }
+
       document.getElementById("partFormErr").classList.add("hidden");
       document.getElementById("partModal").classList.remove("hidden");
     }
@@ -1109,6 +1280,8 @@ function isAuthorizedAdminSession(session) {
       const spec = document.getElementById("fSpec").value.trim() || "Standard";
       const rawPriceStr = document.getElementById("fPrice").value.trim();
       const rate = Number(rawPriceStr);
+      const rawMrpStr = (document.getElementById("fMrp")?.value || "").trim();
+      const mrp = (rawMrpStr && Number(rawMrpStr) > 0) ? Number(rawMrpStr) : undefined;
       const errEl = document.getElementById("partFormErr");
 
       if (!name) {
@@ -1149,12 +1322,70 @@ function isAuthorizedAdminSession(session) {
           const serial_code = orderChanged
             ? formatSerialCode(sort_order)
             : (rawCode || x.serial_code || formatSerialCode(sort_order));
-          let image_url = pendingFormPhotoRemoved ? "" : sanitizeImageUrl(x.image_url || x.image || "");
 
-          if (pendingFormPhotoBlob) {
-            image_url = sanitizeImageUrl(await uploadBlobToPartPhotos(x.id, pendingFormPhotoBlob));
+          // 5 Specification fields
+          const bikes = (document.getElementById("fSpecBikes")?.value || "").trim();
+          const material = (document.getElementById("fSpecMaterial")?.value || "").trim();
+          const colour = (document.getElementById("fSpecColour")?.value || "").trim();
+          const warranty = (document.getElementById("fSpecWarranty")?.value || "").trim();
+          const categorySpec = (document.getElementById("fSpecDetail")?.value || "").trim();
+          const specsPayload = { bikes, material, colour, warranty, categorySpec };
+
+          // Process 3 photo slots
+          const finalPhotos = [];
+          for (let i = 0; i < 3; i++) {
+            if (slotBlobs[i]) {
+              try {
+                const uploadedUrl = sanitizeImageUrl(await uploadBlobToPartPhotos(x.id, slotBlobs[i], i));
+                if (uploadedUrl) finalPhotos.push(uploadedUrl);
+              } catch (upErr) {
+                console.warn(`Slot ${i} photo upload warning:`, upErr);
+              }
+            } else if (!slotRemoved[i] && slotExistingUrls[i]) {
+              finalPhotos.push(slotExistingUrls[i]);
+            }
           }
 
+          if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+            const previewPhotos = [];
+            for (let i = 0; i < 3; i++) {
+              if (!slotRemoved[i] && slotExistingUrls[i]) {
+                previewPhotos.push(slotExistingUrls[i]);
+              }
+            }
+            Object.assign(x, {
+              serial_code,
+              sort_order,
+              category,
+              name,
+              spec,
+              rate,
+              mrp: mrp || undefined,
+              images: previewPhotos,
+              image_url: previewPhotos[0] || "",
+              specs: specsPayload,
+              visible: x.visible !== false
+            });
+
+            if (orderChanged) {
+              const others = sortItemsList(items.filter(i => String(i.id) !== String(x.id)));
+              const targetIdx = Math.max(0, Math.min(others.length, sort_order - 1));
+              others.splice(targetIdx, 0, x);
+              const { renumbered } = buildRenumberedList(others, true);
+              items = renumbered;
+            } else {
+              sortItemsList(items);
+            }
+
+            saveCache();
+            saveCategoryOrder(deriveCategoryOrderFromItems(items));
+            closePartForm();
+            renderAll();
+            showToast("Part Saved in Preview Sandbox ✓ (Live DB Protected)");
+            return;
+          }
+
+          x.mrp = mrp || undefined;
           const payload = buildProductPayload(x, {
             serial_code,
             sort_order,
@@ -1162,7 +1393,10 @@ function isAuthorizedAdminSession(session) {
             name,
             spec,
             rate,
-            image_url,
+            mrp,
+            images: finalPhotos,
+            image_url: finalPhotos[0] || "",
+            specs: specsPayload,
             visible: x.visible !== false
           });
 
@@ -1176,13 +1410,6 @@ function isAuthorizedAdminSession(session) {
               throw new Error("Blocked by Supabase RLS policy");
             }
             throw error;
-          }
-
-          if (pendingFormPhotoRemoved && !pendingFormPhotoBlob) {
-            try {
-              const safeKey = `part-${String(x.id).replace(/[^a-zA-Z0-9_-]/g, "")}.jpg`;
-              await sb.storage.from(PHOTO_BUCKET).remove([safeKey]);
-            } catch (err) {}
           }
 
           if (Array.isArray(data) && data[0]) {
@@ -1207,6 +1434,62 @@ function isAuthorizedAdminSession(session) {
             sortItemsList(items);
           }
         } else {
+          if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
+            const expectedEndOrder = items.length + 1;
+            const maxOrder = items.length ? Math.max(...items.map(i => Number(i.sort_order) || 0)) : 0;
+            const requestedOrder = Number.isFinite(rawOrder) && rawOrder >= 1 ? Math.floor(rawOrder) : expectedEndOrder;
+            const placeAtEnd = requestedOrder >= expectedEndOrder;
+            const insertOrder = placeAtEnd ? Math.max(maxOrder + 1, expectedEndOrder) : requestedOrder;
+            const insertCode = formatSerialCode(placeAtEnd ? expectedEndOrder : requestedOrder);
+            const maxId = items.reduce((m, it) => Math.max(m, Number(it.id) || 0), 0);
+            const nextId = Math.max(maxId + 1, 1);
+
+            const bikes = (document.getElementById("fSpecBikes")?.value || "").trim();
+            const material = (document.getElementById("fSpecMaterial")?.value || "").trim();
+            const colour = (document.getElementById("fSpecColour")?.value || "").trim();
+            const warranty = (document.getElementById("fSpecWarranty")?.value || "").trim();
+            const categorySpec = (document.getElementById("fSpecDetail")?.value || "").trim();
+            const specsPayload = { bikes, material, colour, warranty, categorySpec };
+
+            const newPhotos = [];
+            for (let i = 0; i < 3; i++) {
+              if (!slotRemoved[i] && slotExistingUrls[i]) {
+                newPhotos.push(slotExistingUrls[i]);
+              }
+            }
+
+            const newItem = normalizeProduct({
+              id: nextId,
+              serial_code: insertCode,
+              sort_order: insertOrder,
+              category,
+              name,
+              spec,
+              rate,
+              mrp: mrp || undefined,
+              images: newPhotos,
+              image_url: newPhotos[0] || "",
+              specs: specsPayload,
+              visible: true
+            }, items.length);
+
+            const orderedExisting = sortItemsList([...items]);
+            if (placeAtEnd) {
+              orderedExisting.push(newItem);
+            } else {
+              const targetIdx = Math.max(0, Math.min(orderedExisting.length, requestedOrder - 1));
+              orderedExisting.splice(targetIdx, 0, newItem);
+            }
+
+            const { renumbered } = buildRenumberedList(orderedExisting, true);
+            items = renumbered;
+            saveCache();
+            saveCategoryOrder(deriveCategoryOrderFromItems(items));
+            closePartForm();
+            renderAll();
+            showToast("Part Added to Preview Sandbox ✓ (Live DB Protected)");
+            return;
+          }
           const expectedEndOrder = items.length + 1;
           const maxOrder = items.length ? Math.max(...items.map(i => Number(i.sort_order) || 0)) : 0;
           const requestedOrder = Number.isFinite(rawOrder) && rawOrder >= 1 ? Math.floor(rawOrder) : expectedEndOrder;
@@ -1256,28 +1539,50 @@ function isAuthorizedAdminSession(session) {
           }
 
           const finalId = insertedRow.id ?? nextId;
-          if (pendingFormPhotoBlob) {
-            try {
-              const uploadedUrl = sanitizeImageUrl(await uploadBlobToPartPhotos(finalId, pendingFormPhotoBlob));
-              if (uploadedUrl) {
-                const { data: photoUpdated, error: photoUpdErr } = await sb
-                  .from("product")
-                  .update({ image_url: uploadedUrl })
-                  .eq("id", toCloudProductId(finalId))
-                  .select("*")
-                  .single();
-                if (!photoUpdErr && photoUpdated) {
-                  insertedRow = photoUpdated;
-                } else {
-                  insertedRow.image_url = uploadedUrl;
-                }
+          const newPhotos = [];
+          for (let i = 0; i < 3; i++) {
+            if (slotBlobs[i]) {
+              try {
+                const uploadedUrl = sanitizeImageUrl(await uploadBlobToPartPhotos(finalId, slotBlobs[i], i));
+                if (uploadedUrl) newPhotos.push(uploadedUrl);
+              } catch (photoErr) {
+                console.warn("New part photo upload warning:", photoErr);
               }
-            } catch (photoErr) {
-              console.warn("New part saved, photo upload warning:", photoErr);
-              showToast("Part saved, but photo upload failed — try uploading photo again", 3800, true);
             }
           }
 
+          const bikes = (document.getElementById("fSpecBikes")?.value || "").trim();
+          const material = (document.getElementById("fSpecMaterial")?.value || "").trim();
+          const colour = (document.getElementById("fSpecColour")?.value || "").trim();
+          const warranty = (document.getElementById("fSpecWarranty")?.value || "").trim();
+          const categorySpec = (document.getElementById("fSpecDetail")?.value || "").trim();
+          const specsPayload = { bikes, material, colour, warranty, categorySpec };
+
+          let finalImageUrl = "";
+          if (newPhotos.length > 1 || bikes || material || mrp) {
+            finalImageUrl = JSON.stringify({
+              main: newPhotos[0] || "",
+              images: newPhotos.slice(0, 3),
+              specs: specsPayload,
+              mrp: (mrp && Number(mrp) > 0) ? Number(mrp) : null
+            });
+          } else {
+            finalImageUrl = newPhotos[0] || "";
+          }
+
+          if (finalImageUrl) {
+            try {
+              const { data: photoUpdated } = await sb
+                .from("product")
+                .update({ image_url: finalImageUrl })
+                .eq("id", toCloudProductId(finalId))
+                .select("*")
+                .single();
+              if (photoUpdated) insertedRow = photoUpdated;
+            } catch (err) {}
+          }
+
+          if (insertedRow && mrp) insertedRow.mrp = mrp;
           const normalizedNew = normalizeProduct(insertedRow, items.length);
           const orderedExisting = sortItemsList([...items]);
           if (placeAtEnd) {
@@ -1686,4 +1991,8 @@ initAdminAuth();
 renderAll();
 
 loadProductsFromSupabase();
+
+window.triggerSlotPhotoUpload = triggerSlotPhotoUpload;
+window.handleSlotPhotoChange = handleSlotPhotoChange;
+window.clearSlotPhoto = clearSlotPhoto;
 

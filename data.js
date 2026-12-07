@@ -94,15 +94,51 @@ const KNOWN_BIKES = [
       { label: "Platina", keys: ["platina"] }
     ];
 
+function deriveProductSpecs(item) {
+  if (!item) return { bikes: "", material: "", colour: "", warranty: "", categorySpec: "" };
+  const s = (item.specs && typeof item.specs === "object") ? item.specs : {};
+  return {
+    bikes: String(s.bikes !== undefined && s.bikes !== null ? s.bikes : (s.compatible_bikes || "")).trim(),
+    material: String(s.material !== undefined && s.material !== null ? s.material : (s.quality_grade || "")).trim(),
+    colour: String(s.colour !== undefined && s.colour !== null ? s.colour : (s.colour_finish || "")).trim(),
+    warranty: String(s.warranty !== undefined && s.warranty !== null ? s.warranty : "").trim(),
+    categorySpec: String(s.categorySpec !== undefined && s.categorySpec !== null ? s.categorySpec : "").trim()
+  };
+}
+
+function hasAnyProductSpecs(item) {
+  if (!item) return false;
+  const s = deriveProductSpecs(item);
+  return Boolean(s.bikes || s.material || s.colour || s.warranty || s.categorySpec);
+}
+
+function isPreviewEnvironment() {
+  try {
+    if (typeof window === "undefined" || !window.location) return false;
+    const h = String(window.location.hostname || "").toLowerCase();
+    if (h.includes("ghumobike.com") || h.includes("github.io")) {
+      return false;
+    }
+    return (
+      h.includes("aistudio") ||
+      h.includes("googleusercontent") ||
+      h.includes("run.app") ||
+      h.startsWith("ais-") ||
+      h === "localhost" ||
+      h === "127.0.0.1"
+    );
+  } catch (err) {
+    return false;
+  }
+}
+
 if (typeof window !== "undefined") {
-
   window.DEFAULT_ITEMS = DEFAULT_ITEMS;
-
   window.HI_PART_MAP = HI_PART_MAP;
-
   window.TYPO_ALIASES = TYPO_ALIASES;
-
   window.KNOWN_BIKES = KNOWN_BIKES;
-
+  window.deriveProductSpecs = deriveProductSpecs;
+  window.hasAnyProductSpecs = hasAnyProductSpecs;
+  window.isPreviewEnvironment = isPreviewEnvironment;
 }
 

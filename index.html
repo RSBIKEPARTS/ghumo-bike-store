@@ -13,7 +13,7 @@
     .no-select { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   </style>
 </head>
-<body class="bg-gray-100 text-gray-900 pb-24">
+<body class="bg-gray-100 text-gray-900">
 
   <!-- HEADER -->
   <header class="sticky top-0 z-30 bg-white shadow-sm">
@@ -24,9 +24,9 @@
     <div class="bg-[#141518] text-white px-3 py-2.5">
       <div class="flex items-center justify-between gap-2">
         <!-- 3-SECOND HOLD FOR ADMIN -->
-        <div id="adminHoldTrigger" class="flex items-center gap-2.5 min-w-0 no-select cursor-pointer">
-          <div id="storeLogo" class="w-9 h-9 rounded-xl bg-[#DC2626] flex items-center justify-center shrink-0">
-            <svg class="w-7 h-7" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <div id="adminHoldTrigger" oncontextmenu="return false;" class="flex items-center gap-2.5 min-w-0 no-select cursor-pointer select-none" style="-webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none;">
+          <div id="storeLogo" class="w-9 h-9 rounded-xl bg-[#DC2626] flex items-center justify-center shrink-0 pointer-events-none select-none transition-transform">
+            <svg class="w-7 h-7 pointer-events-none" viewBox="0 0 32 32" fill="none" aria-hidden="true">
               <!-- Mirrors -->
               <path d="M9.5 9.5L7 6" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
               <rect x="3.5" y="4" width="5" height="2.4" rx="1.2" fill="#FFFFFF"/>
@@ -50,9 +50,9 @@
               <rect x="13.8" y="20" width="4.4" height="9" rx="2.2" fill="#FFFFFF"/>
             </svg>
           </div>
-          <div class="min-w-0">
-            <h1 class="text-sm font-extrabold truncate">GHUMO BIKE STORE</h1>
-            <p class="text-[11px] text-gray-300 truncate">• Faridabad • Cash &amp; UPI</p>
+          <div class="min-w-0 pointer-events-none select-none">
+            <h1 class="text-sm font-extrabold truncate select-none">GHUMO BIKE STORE</h1>
+            <p class="text-[11px] text-gray-300 truncate select-none">• Faridabad • Cash &amp; UPI</p>
           </div>
         </div>
 
@@ -79,7 +79,12 @@
 
       <!-- ADMIN BAR (HIDDEN FROM CUSTOMERS) -->
       <div id="adminBar" class="hidden mt-2.5 pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-1.5">
-        <span class="text-[11px] font-extrabold text-amber-400">🔓 ADMIN</span>
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] font-extrabold text-amber-400">🔓 ADMIN</span>
+          <span id="previewSandboxBadge" class="hidden bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+            <span>🛡️</span> Preview Sandbox (Live DB Protected)
+          </span>
+        </div>
         <div class="flex items-center gap-1.5 flex-wrap">
           <button id="adminTabProductsBtn" type="button" onclick="setAdminTab('products')" class="bg-white/20 text-white text-[11px] font-bold px-2 py-1 rounded-lg">Products</button>
           <button id="adminTabOrdersBtn" type="button" onclick="setAdminTab('customers')" class="bg-white/10 text-gray-200 text-[11px] font-bold px-2 py-1 rounded-lg">Customers &amp; Orders</button>
@@ -168,7 +173,7 @@
     </section>
 
     <!-- FOOTER -->
-    <footer class="mt-6 bg-[#141518] text-white rounded-2xl p-4 text-center">
+    <footer class="mt-6 mb-3 bg-[#141518] text-white rounded-2xl p-4 text-center">
       <div class="text-xs font-extrabold">GHUMO BIKE STORE • FARIDABAD</div>
       <p class="text-[11px] text-gray-400 mt-1">Wholesale &amp; Retail • Cash &amp; UPI • Closed Fridays</p>
       <p class="text-xs font-bold text-emerald-400 mt-1">Call &amp; WhatsApp: +91 96254 89457</p>
@@ -222,7 +227,12 @@
   <div id="partModal" onclick="if(event.target===this && !isSavingPart) closePartForm()" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="bg-[#181b20] text-white w-full max-w-sm rounded-2xl p-4 space-y-2.5 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center">
-        <h2 id="formHeading" class="text-sm font-extrabold">Add / Edit Part</h2>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <h2 id="formHeading" class="text-sm font-extrabold">Add / Edit Part</h2>
+          <span id="formSandboxBadge" class="hidden bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[9px] font-bold px-1.5 py-0.5 rounded-full">
+            🛡️ Preview Sandbox
+          </span>
+        </div>
         <button type="button" onclick="if(!isSavingPart) closePartForm()" class="text-gray-400 font-bold">✕</button>
       </div>
       <input type="hidden" id="editId" />
@@ -233,20 +243,98 @@
       <input id="fCat" type="text" placeholder="Category (e.g. Chain Kit, Cables)" class="w-full bg-black border border-gray-700 rounded-xl px-3 py-2 text-xs text-white" />
       <input id="fName" type="text" placeholder="Part Name *" class="w-full bg-black border border-gray-700 rounded-xl px-3 py-2 text-xs text-white" />
       <input id="fSpec" type="text" placeholder="Brand / Spec (e.g. Hero Original)" class="w-full bg-black border border-gray-700 rounded-xl px-3 py-2 text-xs text-white" />
-      <input id="fPrice" type="number" placeholder="Wholesale Rate ₹ *" class="w-full bg-black border border-gray-700 rounded-xl px-3 py-2 text-xs text-white" />
+      <div class="grid grid-cols-2 gap-2">
+        <input id="fPrice" type="number" placeholder="Selling Price (₹) *" class="w-full bg-black border border-gray-700 rounded-xl px-3 py-2 text-xs text-white" />
+        <input id="fMrp" type="number" placeholder="Total MRP (₹)" class="w-full bg-black border border-gray-700 rounded-xl px-3 py-2 text-xs text-white" />
+      </div>
+      <!-- 3 PRODUCT IMAGES SLOTS (Main, Angle, Spec/Detail View) -->
       <div class="bg-black/50 border border-gray-700 rounded-xl p-2.5 space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold text-gray-300">Part Photo (1:1 Optional)</span>
-          <div class="flex items-center gap-1.5">
-            <button type="button" onclick="document.getElementById('formPhotoFile').click()" class="bg-blue-600 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg">📷 Choose Photo</button>
-            <button id="fRemovePhotoBtn" type="button" onclick="clearFormPhoto()" class="hidden bg-red-600/20 text-red-300 border border-red-500/40 text-[10px] font-bold px-2 py-1 rounded-lg">Remove</button>
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-black uppercase text-amber-400">3 Product Photos (Slider)</span>
+          <span class="text-[10px] text-gray-400">Up to 3 Photos</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <!-- Slot 1: Main Photo -->
+          <div class="bg-black/60 border border-gray-700 rounded-lg p-1.5 flex flex-col items-center text-center space-y-1">
+            <span class="text-[9px] font-bold text-gray-300">1. Main View *</span>
+            <div id="slotWrap_0" onclick="triggerSlotPhotoUpload(0)" class="w-16 h-16 rounded-lg border border-dashed border-gray-600 bg-gray-900/60 overflow-hidden flex items-center justify-center cursor-pointer hover:border-amber-400">
+              <img id="slotImg_0" src="" alt="Main" class="hidden w-full h-full object-cover" />
+              <span id="slotPlaceholder_0" class="text-xs text-gray-400">📷 +</span>
+            </div>
+            <div class="flex items-center gap-1 w-full justify-center">
+              <button type="button" onclick="triggerSlotPhotoUpload(0)" class="text-[9px] bg-blue-600 hover:bg-blue-700 text-white font-bold px-1.5 py-0.5 rounded">Pick</button>
+              <button type="button" id="slotRemoveBtn_0" onclick="clearSlotPhoto(0)" class="hidden text-[9px] bg-red-600/30 text-red-300 border border-red-500/50 font-bold px-1 py-0.5 rounded">✕</button>
+            </div>
+            <input type="file" id="slotFileInput_0" accept="image/*" class="hidden" onchange="handleSlotPhotoChange(0, event)" />
+          </div>
+
+          <!-- Slot 2: Angle Photo -->
+          <div class="bg-black/60 border border-gray-700 rounded-lg p-1.5 flex flex-col items-center text-center space-y-1">
+            <span class="text-[9px] font-bold text-gray-300">2. Angle View</span>
+            <div id="slotWrap_1" onclick="triggerSlotPhotoUpload(1)" class="w-16 h-16 rounded-lg border border-dashed border-gray-600 bg-gray-900/60 overflow-hidden flex items-center justify-center cursor-pointer hover:border-amber-400">
+              <img id="slotImg_1" src="" alt="Angle" class="hidden w-full h-full object-cover" />
+              <span id="slotPlaceholder_1" class="text-xs text-gray-400">📐 +</span>
+            </div>
+            <div class="flex items-center gap-1 w-full justify-center">
+              <button type="button" onclick="triggerSlotPhotoUpload(1)" class="text-[9px] bg-blue-600 hover:bg-blue-700 text-white font-bold px-1.5 py-0.5 rounded">Pick</button>
+              <button type="button" id="slotRemoveBtn_1" onclick="clearSlotPhoto(1)" class="hidden text-[9px] bg-red-600/30 text-red-300 border border-red-500/50 font-bold px-1 py-0.5 rounded">✕</button>
+            </div>
+            <input type="file" id="slotFileInput_1" accept="image/*" class="hidden" onchange="handleSlotPhotoChange(1, event)" />
+          </div>
+
+          <!-- Slot 3: Spec/Detail View -->
+          <div class="bg-black/60 border border-gray-700 rounded-lg p-1.5 flex flex-col items-center text-center space-y-1">
+            <span class="text-[9px] font-bold text-gray-300">3. Detail View</span>
+            <div id="slotWrap_2" onclick="triggerSlotPhotoUpload(2)" class="w-16 h-16 rounded-lg border border-dashed border-gray-600 bg-gray-900/60 overflow-hidden flex items-center justify-center cursor-pointer hover:border-amber-400">
+              <img id="slotImg_2" src="" alt="Detail" class="hidden w-full h-full object-cover" />
+              <span id="slotPlaceholder_2" class="text-xs text-gray-400">🔍 +</span>
+            </div>
+            <div class="flex items-center gap-1 w-full justify-center">
+              <button type="button" onclick="triggerSlotPhotoUpload(2)" class="text-[9px] bg-blue-600 hover:bg-blue-700 text-white font-bold px-1.5 py-0.5 rounded">Pick</button>
+              <button type="button" id="slotRemoveBtn_2" onclick="clearSlotPhoto(2)" class="hidden text-[9px] bg-red-600/30 text-red-300 border border-red-500/50 font-bold px-1 py-0.5 rounded">✕</button>
+            </div>
+            <input type="file" id="slotFileInput_2" accept="image/*" class="hidden" onchange="handleSlotPhotoChange(2, event)" />
           </div>
         </div>
-        <input type="file" id="formPhotoFile" accept="image/*" class="hidden" onchange="handleFormPhotoSelect(event)" />
-        <div id="fPhotoPreviewWrap" class="hidden w-24 h-24 mx-auto aspect-square rounded-xl overflow-hidden border border-white/15 bg-black">
-          <img id="fPhotoPreview" src="" alt="Part preview" class="w-full h-full object-cover" />
+        <!-- Hidden fallback for legacy single photo element references -->
+        <input type="file" id="formPhotoFile" accept="image/*" class="hidden" />
+      </div>
+
+      <!-- 5 PRODUCT SPECIFICATION DETAILS (For Slide 3 Frosted Blur) -->
+      <div class="bg-black/40 border border-gray-700/80 rounded-xl p-2.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-black uppercase text-amber-400">Product Detailing (Slide 3)</span>
+          <span class="text-[9px] text-gray-400">Auto-filled or Custom</span>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold text-gray-300 mb-0.5">1. Compatible Bike Models (Kaunsi Bike Ka)</label>
+          <input id="fSpecBikes" type="text" placeholder="e.g. Hero Splendor Plus, Super Splendor, Passion Pro" class="w-full bg-black border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold text-gray-300 mb-0.5">2. Material &amp; Grade (Quality)</label>
+          <input id="fSpecMaterial" type="text" placeholder="e.g. Heavy OE Alloy Core / High Carbon Hardened Steel" class="w-full bg-black border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-gray-300 mb-0.5">3. Colour &amp; Finish</label>
+            <input id="fSpecColour" type="text" placeholder="e.g. Silver &amp; Matte Black" class="w-full bg-black border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-gray-300 mb-0.5">4. Warranty / Guarantee</label>
+            <input id="fSpecWarranty" type="text" placeholder="e.g. 6 Months Granty / 100% Tested" class="w-full bg-black border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold text-gray-300 mb-0.5">5. Category &amp; Spec</label>
+          <input id="fSpecDetail" type="text" placeholder="e.g. Clutch Assembly • 4 Plate Standard Fitment" class="w-full bg-black border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
         </div>
       </div>
+
       <p id="partFormErr" class="hidden text-xs text-red-400 font-bold"></p>
       <button id="savePartBtn" type="button" onclick="savePart()" class="w-full bg-red-600 text-white font-extrabold text-xs py-2.5 rounded-xl">Save Part</button>
     </div>
@@ -452,20 +540,112 @@
         </button>
       </div>
     </div>
-  </div>
-
-  <!-- PRODUCT PHOTO ZOOM / LIGHTBOX MODAL -->
-  <div id="photoLightboxModal" onclick="if(event.target===this) closePhotoLightbox()" class="hidden fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-    <div class="bg-[#181b20] text-white w-full max-w-md rounded-2xl p-3.5 space-y-2.5 border border-white/10 shadow-2xl">
-      <div class="flex items-start justify-between gap-2">
+  <!-- FULL-SCREEN PRODUCT PHOTO ZOOM VIEWER WITH 3-IMAGE SWIPE SLIDER & FROSTED BLUR DETAILS -->
+  <div id="photoLightboxModal" onclick="if(event.target===this) closePhotoLightbox()" class="hidden fixed inset-0 z-50 bg-black/95 flex flex-col p-2 sm:p-4 select-none">
+    
+    <!-- TOP CONTROL BAR -->
+    <div class="w-full max-w-4xl mx-auto flex items-center justify-between gap-2 py-2 px-3 bg-[#181b20] border border-white/10 rounded-2xl shrink-0 shadow-lg z-30">
+      <div class="flex items-center gap-2 min-w-0 pr-2">
+        <span id="lightboxCode" class="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded shrink-0">#01</span>
         <div class="min-w-0">
-          <div id="lightboxTitle" class="text-xs font-extrabold text-white truncate">Part Preview</div>
+          <div id="lightboxTitle" class="text-xs sm:text-sm font-extrabold text-white truncate">Part Preview</div>
           <div id="lightboxMeta" class="text-[11px] text-gray-300 truncate"></div>
         </div>
-        <button type="button" onclick="closePhotoLightbox()" aria-label="Close photo preview" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center shrink-0">✕</button>
       </div>
-      <div class="w-full aspect-square bg-black rounded-xl overflow-hidden border border-white/10 flex items-center justify-center">
-        <img id="lightboxImg" src="" alt="Part full preview" class="w-full h-full object-contain" />
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <!-- DETAILS TOGGLE BUTTON -->
+        <button type="button" id="lightboxDetailsToggleBtn" onclick="toggleLightboxDetails()" class="bg-white/10 hover:bg-white/20 active:scale-95 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl border border-white/15 flex items-center gap-1.5 transition-all">
+          <span>📋</span>
+          <span id="lightboxDetailsToggleLabel">Details</span>
+        </button>
+
+        <!-- ZOOM TOGGLE BUTTON (1x / 2.5x) -->
+        <button type="button" id="lightboxZoomToggleBtn" onclick="toggleLightboxZoom()" aria-label="Toggle Zoom" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-white flex items-center justify-center font-bold text-xs border border-white/15 transition-all" title="Zoom in / out">
+          <span id="lightboxZoomIcon">🔍+</span>
+        </button>
+
+        <!-- CLOSE BUTTON -->
+        <button type="button" onclick="closePhotoLightbox()" aria-label="Close photo preview" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white text-sm font-black flex items-center justify-center transition-all">
+          ✕
+        </button>
+      </div>
+    </div>
+
+    <!-- MAIN FULL-SCREEN ZOOMABLE VIEWER & SLIDER AREA (1:1 SHARP PRODUCT FRAME) -->
+    <div class="flex-1 relative w-full max-w-4xl mx-auto flex items-center justify-center overflow-hidden rounded-2xl bg-black/80 border border-white/10 my-1 sm:my-2 select-none touch-none" id="lightboxViewerContainer" onmousedown="handleLbMouseDown(event)" onmousemove="handleLbMouseMove(event)" onmouseup="handleLbMouseUp(event)" onmouseleave="handleLbMouseUp(event)" onwheel="handleLbWheel(event)" ondblclick="handleLbDblClick(event)" style="touch-action: none;">
+      
+      <!-- QUICK RESET ZOOM BUTTON (shown when zoomed in) -->
+      <button type="button" id="lightboxZoomResetBadge" onclick="resetLightboxZoom(true)" class="hidden absolute top-2.5 left-2.5 bg-black/85 hover:bg-black text-amber-400 border border-amber-400/50 text-[11px] font-extrabold px-2.5 py-1 rounded-xl z-30 transition-all shadow-lg flex items-center gap-1.5 active:scale-95 cursor-pointer">
+        <span>🔍</span>
+        <span id="lightboxZoomBadgeText">Reset Zoom</span>
+      </button>
+
+      <!-- ZOOMABLE CONTENT WRAPPER (1:1 SHARP PRODUCT FRAME) -->
+      <div id="lightboxZoomWrap" oncontextmenu="return false;" class="relative w-full h-full max-w-[min(90vw,72vh)] aspect-square flex items-center justify-center origin-center cursor-zoom-in select-none" style="-webkit-touch-callout: none;">
+        <img id="lightboxImg" src="" alt="Full Part Preview" draggable="false" oncontextmenu="return false;" class="w-full h-full object-contain pointer-events-none select-none rounded-xl" style="-webkit-touch-callout: none;" />
+      </div>
+
+      <!-- LEFT-SIDE SPECIFICATION OVERLAY (Meesho-style clean borderless gradient, auto-displayed on 3rd slide) -->
+      <div id="lightboxDetailsOverlay" class="hidden absolute inset-y-0 left-0 w-[55%] bg-gradient-to-r from-black/85 via-black/50 to-transparent p-5 sm:p-7 flex flex-col justify-center overflow-y-auto text-white z-20 transition-all duration-300 pointer-events-none">
+        <div class="space-y-3 leading-tight pointer-events-auto">
+          <div id="lbSpecRowBikes">
+            <div class="text-[11px] font-normal text-gray-300 leading-tight">Compatible Bike</div>
+            <div id="lbSpecBikes" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
+          </div>
+
+          <div id="lbSpecRowMaterial">
+            <div class="text-[11px] font-normal text-gray-300 leading-tight">Material &amp; Grade</div>
+            <div id="lbSpecMaterial" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
+          </div>
+
+          <div id="lbSpecRowColour">
+            <div class="text-[11px] font-normal text-gray-300 leading-tight">Colour &amp; Finish</div>
+            <div id="lbSpecColour" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
+          </div>
+
+          <div id="lbSpecRowWarranty">
+            <div class="text-[11px] font-normal text-gray-300 leading-tight">Warranty</div>
+            <div id="lbSpecWarranty" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
+          </div>
+
+          <div id="lbSpecRowCategory">
+            <div class="text-[11px] font-normal text-gray-300 leading-tight">Category</div>
+            <div id="lbSpecCategory" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SLIDE BADGE (e.g. 1 / 3, 2 / 3, 3 / 3) -->
+      <div id="lightboxSlideBadge" class="absolute top-2.5 right-2.5 bg-black/70 backdrop-blur-xs text-white text-[10px] font-black px-2.5 py-1 rounded-lg border border-white/15 z-20 shadow">
+        📷 1 / 1
+      </div>
+
+      <!-- NAVIGATION ARROWS (shown when 2 or 3 images exist) -->
+      <button type="button" id="lightboxPrevBtn" onclick="slideLightboxPhoto(-1)" aria-label="Previous image" class="hidden absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 active:scale-95 text-white font-black text-lg flex items-center justify-center border border-white/20 transition-all z-20 shadow-lg">
+        ‹
+      </button>
+      <button type="button" id="lightboxNextBtn" onclick="slideLightboxPhoto(1)" aria-label="Next image" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 active:scale-95 text-white font-black text-lg flex items-center justify-center border border-white/20 transition-all z-20 shadow-lg">
+        ›
+      </button>
+
+      <!-- DOT INDICATORS (shown when 2 or 3 images exist) -->
+      <div id="lightboxDotsWrap" class="hidden absolute bottom-2.5 inset-x-0 flex items-center justify-center gap-1.5 z-20"></div>
+    </div>
+
+    <!-- BOTTOM ACTION & NAVIGATION BAR -->
+    <div id="lightboxBottomBar" class="w-full max-w-4xl mx-auto flex items-center justify-between gap-2 py-2 px-3 bg-[#181b20] border border-white/10 rounded-2xl shrink-0 shadow-lg z-30">
+      <div class="text-[11px] text-gray-300 hidden sm:block truncate">
+        <span>💡 Tap image to zoom</span> • <span>Swipe left/right to change photo</span>
+      </div>
+
+      <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+        <a id="lightboxWaActionBtn" href="#" target="_blank" rel="noopener noreferrer" class="flex-1 sm:flex-initial bg-green-600 hover:bg-green-700 active:scale-95 text-white text-xs font-black py-2 px-3.5 rounded-xl shadow flex items-center justify-center gap-1.5 transition-all">
+          💬 Order on WhatsApp
+        </a>
+        <div id="lightboxCartActionWrap" class="shrink-0">
+          <!-- Dynamically populated cart button -->
+        </div>
       </div>
     </div>
   </div>
