@@ -81,33 +81,24 @@ function getPartPhotos(item) {
     function getProductDisplaySlides(item) {
       if (!item) return [];
       const raw = getPartPhotos(item);
-      let photos = Array.isArray(raw) ? raw.slice() : [];
-      if (!photos.length) {
+      let validImages = Array.isArray(raw) ? raw.map(u => sanitizeImageUrl(u)).filter(Boolean) : [];
+      if (!validImages.length) {
         const single = sanitizeImageUrl(item.image_url || item.image || "");
-        if (single) photos.push(single);
+        if (single) validImages.push(single);
       }
-      if (!photos.length) return [];
+      if (!validImages.length) return [];
 
-      const hasSpecs = typeof hasAnyProductSpecs === "function" ? hasAnyProductSpecs(item) : false;
-      // If ALL 5 specification fields are empty, do NOT duplicate slides; show actual uploaded photos cleanly
-      if (!hasSpecs) {
-        return photos.slice(0, 3);
+      // Universal Auto-Duplicate & Last-Slide Info Overlay (Every Product):
+      // 1. If 1 image: duplicate that single image to create 2 slides (1/2, 2/2)
+      if (validImages.length === 1) {
+        return [validImages[0], validImages[0]];
       }
-
-      // If specifications exist:
-      // 1. If 3 photos: Slide 1 clean, Slide 2 clean, Slide 3 with spec overlay (3/3)
-      if (photos.length >= 3) {
-        return [photos[0], photos[1], photos[2]];
+      // 2. If 2 images: duplicate the 2nd image to create 3 slides (1/3, 2/3, 3/3)
+      if (validImages.length === 2) {
+        return [validImages[0], validImages[1], validImages[1]];
       }
-      // 2. If 2 photos: Slide 1 clean, Slide 2 clean, Slide 3 is duplicate of Photo 2 with spec overlay (3/3)
-      if (photos.length === 2) {
-        return [photos[0], photos[1], photos[1]];
-      }
-      // 3. If 1 photo: Slide 1 clean, Slide 2 is duplicate of Photo 1 with spec overlay (2/2)
-      if (photos.length === 1) {
-        return [photos[0], photos[0]];
-      }
-      return photos;
+      // 3. If >= 3 images: use first 3 uploaded images with NO extra duplicate (1/3, 2/3, 3/3)
+      return [validImages[0], validImages[1], validImages[2]];
     }
 
     function normalizeProduct(row, idx = 0) {
@@ -229,7 +220,7 @@ function getPartPhotos(item) {
 
     let adminUser = null;
     let isAdmin = false;
-    let adminTab = "products";
+    let adminTab = "overview";
     let crmSubTab = "orders";
     const PRODUCTS_CACHE_KEY = "ghumo_products_cache";
     const LEGACY_PRODUCTS_CACHE_KEY = "gbs_items_cloud_cache";
@@ -430,6 +421,1547 @@ function getPartPhotos(item) {
     }
 
     let activeCat = "All Items", query = "", view = "cards", cart = loadCartStorage(), cartOrder = loadCartOrderStorage(cart), photoId = null;
+    let currentFilteredCatalogItems = [];
+    let activeBrand = null;
+    const BRAND_CATEGORIES_CACHE_KEY = "ghumo_brand_categories_cache";
+    const DEFAULT_BRAND_CATEGORIES = [
+      { id: "hero", name: "Hero", logo_url: "", sort_order: 1, is_published: true },
+      { id: "honda", name: "Honda", logo_url: "", sort_order: 2, is_published: true },
+      { id: "bajaj", name: "Bajaj", logo_url: "", sort_order: 3, is_published: true },
+      { id: "tvs", name: "TVS", logo_url: "", sort_order: 4, is_published: true },
+      { id: "yamaha", name: "Yamaha", logo_url: "", sort_order: 5, is_published: true },
+      { id: "suzuki", name: "Suzuki", logo_url: "", sort_order: 6, is_published: true },
+      { id: "royal-enfield", name: "Royal Enfield", logo_url: "", sort_order: 7, is_published: true }
+    ];
+
+    function loadBrandCategoriesCache() {
+      try {
+        const raw = localStorage.getItem(BRAND_CATEGORIES_CACHE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+      return DEFAULT_BRAND_CATEGORIES.map(b => ({ ...b }));
+    }
+
+    function saveBrandCategoriesCache(list) {
+      try {
+        localStorage.setItem(BRAND_CATEGORIES_CACHE_KEY, JSON.stringify(list));
+      } catch (e) {}
+    }
+
+    let brandCategories = loadBrandCategoriesCache();
+
+    async function loadBrandCategoriesFromSupabase() {
+      if (!sb) {
+        brandCategories = loadBrandCategoriesCache();
+        renderBrandStrip();
+        if (typeof renderAdminBrandCategories === "function") renderAdminBrandCategories();
+        return;
+      }
+      try {
+        const { data, error } = await sb
+          .from("brand_categories")
+          .select("*")
+          .order("sort_order", { ascending: true });
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          brandCategories = data.map(b => ({
+            id: String(b.id),
+            name: String(b.name || "").trim() || "Brand",
+            logo_url: String(b.logo_url || ""),
+            sort_order: Number(b.sort_order) || 0,
+            is_published: b.is_published !== false,
+            created_at: b.created_at || new Date().toISOString()
+          }));
+          saveBrandCategoriesCache(brandCategories);
+        } else {
+          if (!brandCategories || brandCategories.length === 0) {
+            brandCategories = loadBrandCategoriesCache();
+          }
+        }
+      } catch (err) {
+        console.warn("Brand categories fetch notice (using cache/default):", err);
+        if (!brandCategories || brandCategories.length === 0) {
+          brandCategories = loadBrandCategoriesCache();
+        }
+      }
+      renderBrandStrip();
+      if (typeof renderAdminBrandCategories === "function") renderAdminBrandCategories();
+    }
+
+    const BRAND_LIST = ["Hero", "Honda", "Bajaj", "TVS", "Yamaha", "Suzuki", "Royal Enfield", "More"];
+    const BRAND_KEYWORDS = {
+      "Hero": ["hero", "splendor", "spl", "passion", "deluxe", "glamour", "hf deluxe", "pleasure", "xtreme", "maestro", "super spl"],
+      "Honda": ["honda", "shine", "unicorn", "activa", "sp 125", "cb shine", "dio", "dream", "hornet"],
+      "Bajaj": ["bajaj", "pulsar", "platina", "discover", "avenger", "ct 100", "ct100", "boxer", "dominar"],
+      "TVS": ["tvs", "apache", "jupiter", "star city", "xl 100", "xl100", "raider", "sport", "ntorq"],
+      "Yamaha": ["yamaha", "fz", "r15", "mt-15", "mt15", "ray", "saluto", "crux", "rx 100"],
+      "Suzuki": ["suzuki", "access", "gixxer", "burgman", "hayate"],
+      "Royal Enfield": ["royal enfield", "bullet", "classic", "classic 350", "hunter", "meteor", "himalayan", "re "],
+      "More": ["ktm", "jawa", "yezdi", "vespa", "aprilia", "mahindra", "kawasaki", "bmw", "universal"]
+    };
+
+    function getBrandCardSvg(brand) {
+      switch (brand) {
+        case "Hero":
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g transform="translate(5, 0)">
+              <path d="M20 4 L24.5 4 L24.5 18 L20 18 Z" fill="#dc2626"/>
+              <polygon points="20,11 25,6 25,11" fill="#dc2626"/>
+              <polygon points="25.5,6 30.5,11 25.5,11" fill="#0f172a"/>
+              <path d="M26 4 L30.5 4 L30.5 18 L26 18 Z" fill="#0f172a"/>
+            </g>
+            <text x="30" y="32" text-anchor="middle" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-size="11" fill="#dc2626" letter-spacing="-0.3">Hero</text>
+          </svg>`;
+        case "Honda":
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g fill="#dc2626">
+              <path d="M15 16 C23 12 34 6 45 4 C38 8 30 11 19 16 Z"/>
+              <path d="M16 17.5 C24 14 34 10 42 8.5 C36 11 28 14 19 18 Z"/>
+              <path d="M18 19 C25 16.5 33 13.5 39 13 C34 15 27 17 19 19.5 Z"/>
+              <path d="M18 19.5 C19 21.5 22 22 24 21.5 C22 20.5 20.5 20 19 19.5 Z"/>
+            </g>
+            <text x="30" y="32" text-anchor="middle" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-size="9" fill="#dc2626" letter-spacing="0.8">HONDA</text>
+          </svg>`;
+        case "Bajaj":
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g fill="#1d4ed8">
+              <polygon points="23,4 33,4 38,10 31,10 27,6 32,6 30,8.5 24,8.5"/>
+              <polygon points="23,18 33,18 38,12 31,12 27,16 32,16 30,13.5 24,13.5"/>
+            </g>
+            <text x="30" y="32" text-anchor="middle" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-size="8.5" fill="#1d4ed8" letter-spacing="0.8">BAJAJ</text>
+          </svg>`;
+        case "TVS":
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M18 13 C18 13 21 10 24 9.5 C26 7.5 27 6 28 5 C29 6 30 7 29 8 C31 7 33 6 35 6 C34 7.5 32 8.5 31 9.5 C34 9 37 8.5 40 8 C37 10.5 33 12 30 13 C34 14 38 15 42 14.5 C37 17.5 30 17 26 15.5 C24 17.5 22 19 20 20 C21 17.5 20 15.5 18 13 Z" fill="#dc2626"/>
+            <text x="30" y="32" text-anchor="middle" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-style="italic" font-size="11.5" fill="#051329" letter-spacing="0.5">TVS</text>
+          </svg>`;
+        case "Yamaha":
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="30" cy="11.5" r="8.5" stroke="#dc2626" stroke-width="1.8" fill="none"/>
+            <circle cx="30" cy="11.5" r="1.6" fill="#dc2626"/>
+            <line x1="30" y1="11.5" x2="30" y2="4" stroke="#dc2626" stroke-width="1.5"/>
+            <path d="M28 4 L28 7 L32 7 L32 4" stroke="#dc2626" stroke-width="1.2" fill="none"/>
+            <line x1="30" y1="11.5" x2="23.5" y2="15.2" stroke="#dc2626" stroke-width="1.5"/>
+            <path d="M22.5 13.8 L24.8 15.2 L23 18.2" stroke="#dc2626" stroke-width="1.2" fill="none"/>
+            <line x1="30" y1="11.5" x2="36.5" y2="15.2" stroke="#dc2626" stroke-width="1.5"/>
+            <path d="M37.5 13.8 L35.2 15.2 L37 18.2" stroke="#dc2626" stroke-width="1.2" fill="none"/>
+            <text x="30" y="32" text-anchor="middle" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-size="8" fill="#dc2626" letter-spacing="0.5">YAMAHA</text>
+          </svg>`;
+        case "Suzuki":
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g fill="#dc2626">
+              <polygon points="26,3 38,3 32,8 26,8"/>
+              <polygon points="32,8 37,12 32,12 27,8"/>
+              <polygon points="28,11 23,15 28,15 33,11"/>
+              <polygon points="23,15 35,15 29,20 23,20"/>
+            </g>
+            <text x="30" y="32" text-anchor="middle" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-size="7.5" fill="#1d4ed8" letter-spacing="0.6">SUZUKI</text>
+          </svg>`;
+        case "Royal Enfield":
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="30" cy="11.5" r="9" fill="#dc2626" stroke="#eab308" stroke-width="1.4"/>
+            <circle cx="30" cy="11.5" r="7" fill="none" stroke="#eab308" stroke-width="0.6" stroke-dasharray="1.5 1"/>
+            <path d="M26.5 14.5 L26.5 8.5 L29.5 8.5 C31.5 8.5 32 9.2 32 10.5 C32 11.5 31.2 12.2 30 12.2 L32.5 14.5 M28.2 8.5 L28.2 11.2 L29.5 11.2 C30.5 11.2 31 10.8 31 9.8 C31 8.8 30.5 8.5 29.5 8.5 Z" stroke="#eab308" stroke-width="1" fill="none" stroke-linejoin="round"/>
+            <text x="30" y="32" text-anchor="middle" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-size="9" fill="#dc2626" letter-spacing="0.5">RE</text>
+          </svg>`;
+        case "More":
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g fill="#051329">
+              <rect x="22" y="8" width="6.5" height="6.5" rx="1.5"/>
+              <rect x="31.5" y="8" width="6.5" height="6.5" rx="1.5"/>
+              <rect x="22" y="17.5" width="6.5" height="6.5" rx="1.5"/>
+              <rect x="31.5" y="17.5" width="6.5" height="6.5" rx="1.5"/>
+            </g>
+          </svg>`;
+        default: {
+          const initials = (brand || "B").slice(0, 3).toUpperCase();
+          return `<svg viewBox="0 0 60 38" class="h-9 w-auto max-w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="15" y="6" width="30" height="24" rx="6" fill="#051329"/>
+            <text x="30" y="22" text-anchor="middle" font-family="'Arial Black', system-ui, sans-serif" font-weight="900" font-size="10" fill="#ffffff" letter-spacing="0.5">${escapeHtml(initials)}</text>
+          </svg>`;
+        }
+      }
+    }
+
+    function renderBrandStrip() {
+      const strip = document.getElementById("brandStrip");
+      if (!strip) return;
+      if (isAdmin) {
+        strip.classList.add("hidden");
+        strip.innerHTML = "";
+        return;
+      }
+      strip.classList.remove("hidden");
+      strip.className = "max-w-xl mx-auto px-3 py-1.5 mb-2.5 flex items-center gap-2.5 overflow-x-auto no-scrollbar";
+
+      const publishedBrands = (brandCategories || [])
+        .filter(b => b.is_published !== false)
+        .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+
+      const brandsHtml = publishedBrands.map(b => {
+        const isSelected = activeBrand === b.name;
+        const logoMarkup = b.logo_url
+          ? `<img src="${escapeHtml(b.logo_url)}" alt="${escapeHtml(b.name)}" class="w-11 h-11 object-contain" onerror="this.onerror=null; this.parentElement.innerHTML = getBrandCardSvg('${escapeHtml(b.name)}')" />`
+          : getBrandCardSvg(b.name);
+
+        return `
+          <button type="button" 
+                  onclick="selectBrand('${escapeHtml(b.name)}')" 
+                  aria-label="${escapeHtml(b.name)}" 
+                  title="${escapeHtml(b.name)}" 
+                  class="w-[74px] h-[82px] shrink-0 bg-white rounded-2xl border ${isSelected ? 'border-2 border-[#051329] ring-2 ring-[#051329]/15 shadow-sm scale-105' : 'border-slate-200/80 shadow-xs hover:border-slate-300 active:scale-95'} flex flex-col items-center justify-between p-2 cursor-pointer select-none transition-all">
+            <div class="h-11 w-full flex items-center justify-center">
+              ${logoMarkup}
+            </div>
+            <span class="text-[11px] font-bold ${isSelected ? 'text-[#051329]' : 'text-slate-900'} leading-tight text-center truncate w-full">${escapeHtml(b.name)}</span>
+          </button>
+        `;
+      }).join("");
+
+      const isMoreSelected = activeBrand === "More";
+      const moreHtml = `
+        <button type="button" 
+                onclick="selectBrand('More')" 
+                aria-label="More" 
+                title="More" 
+                class="w-[74px] h-[82px] shrink-0 bg-white rounded-2xl border ${isMoreSelected ? 'border-2 border-[#051329] ring-2 ring-[#051329]/15 shadow-sm scale-105' : 'border-slate-200/80 shadow-xs hover:border-slate-300 active:scale-95'} flex flex-col items-center justify-between p-2 cursor-pointer select-none transition-all">
+          <div class="h-11 w-full flex items-center justify-center">
+            ${getBrandCardSvg('More')}
+          </div>
+          <span class="text-[11px] font-bold ${isMoreSelected ? 'text-[#051329]' : 'text-slate-900'} leading-tight text-center truncate w-full">More</span>
+        </button>
+      `;
+
+      strip.innerHTML = brandsHtml + moreHtml;
+    }
+
+    function selectBrand(b) {
+      if (activeBrand === b) {
+        activeBrand = null;
+      } else {
+        activeBrand = b;
+      }
+      renderBrandStrip();
+      renderCatalog();
+    }
+
+    let activeBottomTab = "home";
+    let isOffersFilterActive = false;
+    const CUSTOMER_ORDERS_STORAGE_KEY = "ghumo_customer_orders_v1";
+
+    function getStoredCustomerOrders() {
+      try {
+        const raw = localStorage.getItem(CUSTOMER_ORDERS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (e) {}
+      return [];
+    }
+
+    function saveCustomerOrderLocally(order) {
+      if (!order) return;
+      try {
+        const orders = getStoredCustomerOrders();
+        const exists = orders.some(o => String(o.id) === String(order.id));
+        if (!exists) {
+          orders.unshift(order);
+          localStorage.setItem(CUSTOMER_ORDERS_STORAGE_KEY, JSON.stringify(orders.slice(0, 50)));
+        }
+      } catch (e) {}
+    }
+
+    function mergeSupabaseOrdersLocally(sbOrders) {
+      if (!Array.isArray(sbOrders)) return;
+      try {
+        const local = getStoredCustomerOrders();
+        const existingIds = new Set(local.map(o => String(o.id)));
+        let added = false;
+        sbOrders.forEach(so => {
+          const rawId = String(so.id || `ORD-${so.created_at || Date.now()}`);
+          const soId = rawId.startsWith("ORD-") ? rawId : `ORD-${rawId}`;
+          if (!existingIds.has(soId)) {
+            let itemsArr = [];
+            if (Array.isArray(so.items)) itemsArr = so.items;
+            else if (typeof so.items === "string") {
+              try { itemsArr = JSON.parse(so.items); } catch (e) {}
+            }
+            local.push({
+              id: soId,
+              date: so.created_at || new Date().toISOString(),
+              status: so.status || "Confirmed",
+              customer_name: so.customer_name || "",
+              mobile_number: so.mobile_number || "",
+              shop_name_or_number: so.shop_name_or_number || "",
+              full_address: `${so.full_address || ""}${so.area_locality ? `, ${so.area_locality}` : ""}${so.pin_code ? ` - ${so.pin_code}` : ""}`,
+              items: itemsArr,
+              total_amount: Number(so.total_amount) || 0
+            });
+            existingIds.add(soId);
+            added = true;
+          }
+        });
+        if (added) {
+          local.sort((a, b) => new Date(b.date) - new Date(a.date));
+          localStorage.setItem(CUSTOMER_ORDERS_STORAGE_KEY, JSON.stringify(local.slice(0, 50)));
+        }
+      } catch (e) {}
+    }
+
+    function formatOrderDate(dateStr) {
+      try {
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return dateStr || "Recent Order";
+        return d.toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+      } catch (e) {
+        return dateStr || "Recent Order";
+      }
+    }
+
+    function getOrderStatusBadge(status) {
+      const s = String(status || "Pending").toLowerCase();
+      if (s.includes("deliver")) {
+        return {
+          text: "Delivered",
+          cls: "bg-emerald-100 text-emerald-800 border-emerald-200"
+        };
+      }
+      if (s.includes("confirm")) {
+        return {
+          text: "Confirmed",
+          cls: "bg-blue-100 text-blue-800 border-blue-200"
+        };
+      }
+      return {
+        text: "Pending",
+        cls: "bg-amber-100 text-amber-800 border-amber-200"
+      };
+    }
+
+    function getOrderTrackWaUrl(order) {
+      const text = `Hello GHUMO BIKE STORE, I want to track my Order ${order.id} (Grand Total: ₹${order.total_amount || 0}). Please update me on the delivery status.`;
+      return `https://wa.me/91${WA_NUM}?text=${encodeURIComponent(text)}`;
+    }
+
+    function renderMyOrdersList() {
+      const listEl = document.getElementById("myOrdersList");
+      const subtitleEl = document.getElementById("myOrdersSubtitle");
+      const clearBtn = document.getElementById("clearMyOrdersBtn");
+      const profClearBtn = document.getElementById("profClearOrdersBtn");
+      if (!listEl) return;
+
+      const orders = getStoredCustomerOrders();
+
+      if (subtitleEl) {
+        subtitleEl.textContent = orders.length
+          ? `${orders.length} order${orders.length !== 1 ? "s" : ""} placed • WhatsApp & online tracking`
+          : "Order tracking & purchase history";
+      }
+
+      if (clearBtn) {
+        if (orders.length > 0) {
+          clearBtn.classList.remove("hidden");
+        } else {
+          clearBtn.classList.add("hidden");
+        }
+      }
+      if (profClearBtn) {
+        if (orders.length > 0) {
+          profClearBtn.classList.remove("hidden");
+        } else {
+          profClearBtn.classList.add("hidden");
+        }
+      }
+
+      if (!orders.length) {
+        listEl.innerHTML = `<div class="py-10 text-center space-y-3 bg-white rounded-xl border border-slate-200/80 p-6 shadow-xs">
+          <div class="text-4xl">📦</div>
+          <div class="space-y-1">
+            <h3 class="text-sm font-extrabold text-gray-900">No orders placed yet</h3>
+            <p class="text-xs text-gray-500 max-w-xs mx-auto">Your placed spare parts orders and WhatsApp inquiries will be listed here with live status tracking.</p>
+          </div>
+          <button type="button" onclick="closeMyOrdersModal(); viewAllProducts();" class="inline-block bg-[#051329] hover:bg-[#0a1e3f] text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow-xs transition-transform active:scale-95 cursor-pointer">
+            Browse Spare Parts →
+          </button>
+        </div>`;
+        return;
+      }
+
+      listEl.innerHTML = orders.map(order => {
+        const badge = getOrderStatusBadge(order.status);
+        const trackUrl = getOrderTrackWaUrl(order);
+        const items = Array.isArray(order.items) ? order.items : [];
+        return `<div class="bg-white border border-slate-200 rounded-xl p-3 shadow-xs space-y-2.5">
+          <!-- Order ID & Date -->
+          <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+            <div>
+              <span class="text-xs font-black text-slate-900">${escapeHtml(String(order.id))}</span>
+              <div class="text-[10px] text-slate-500 font-semibold mt-0.5">${escapeHtml(formatOrderDate(order.date))}</div>
+            </div>
+            <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${badge.cls}">${badge.text}</span>
+          </div>
+
+          <!-- Itemized list -->
+          <div class="space-y-1.5 bg-slate-50 rounded-lg p-2 border border-slate-100">
+            <div class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Ordered Items (${items.length})</div>
+            ${items.map(it => `
+              <div class="flex items-center justify-between text-xs text-slate-800">
+                <div class="min-w-0 flex-1 truncate pr-2">
+                  <span class="font-bold">${escapeHtml(it.name || "Spare Part")}</span>
+                  <span class="text-[10px] text-slate-500"> × ${it.qty || 1}</span>
+                </div>
+                <span class="font-extrabold text-slate-900 shrink-0">₹${it.subtotal || ((it.price || it.rate || 0) * (it.qty || 1))}</span>
+              </div>
+            `).join("")}
+          </div>
+
+          <!-- Customer details -->
+          <div class="text-[11px] text-slate-600 space-y-0.5 leading-snug">
+            <div class="font-bold text-slate-800">${escapeHtml(order.customer_name || "Customer")}${order.mobile_number ? " • " + escapeHtml(order.mobile_number) : ""}</div>
+            ${order.shop_name_or_number ? `<div class="text-slate-600 font-medium">${escapeHtml(order.shop_name_or_number)}</div>` : ""}
+            <div class="text-slate-500 text-[10px] line-clamp-2">${escapeHtml(order.full_address || "")}</div>
+          </div>
+
+          <!-- Total & WhatsApp Track button -->
+          <div class="flex items-center justify-between pt-1 border-t border-slate-100">
+            <div>
+              <span class="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Grand Total</span>
+              <div class="text-sm font-black text-red-600">₹${order.total_amount || 0}</div>
+            </div>
+            <a href="${escapeHtml(trackUrl)}" target="_blank" rel="noopener noreferrer" class="bg-green-600 hover:bg-green-700 text-white text-xs font-extrabold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-xs transition-transform active:scale-95 cursor-pointer">
+              💬 Track on WhatsApp
+            </a>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    let clearCustomerOrdersPending = false;
+    let clearCustomerOrdersTimer = null;
+
+    function clearMyOrderHistory(e) {
+      if (e) {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        if (typeof e.stopPropagation === "function") e.stopPropagation();
+      }
+      const clearBtn = document.getElementById("clearMyOrdersBtn");
+      const profClearBtn = document.getElementById("profClearOrdersBtn");
+
+      if (!clearCustomerOrdersPending) {
+        clearCustomerOrdersPending = true;
+        if (clearBtn) {
+          clearBtn.textContent = "Tap again to confirm";
+          clearBtn.className = "text-[11px] bg-rose-600 hover:bg-rose-700 text-white font-extrabold px-2.5 py-1 rounded-lg border border-rose-600 shadow-xs cursor-pointer";
+        }
+        if (profClearBtn) {
+          profClearBtn.textContent = "Confirm?";
+          profClearBtn.className = "text-[10px] bg-rose-600 hover:bg-rose-700 text-white font-extrabold px-2 py-0.5 rounded-md border border-rose-600 shadow-xs cursor-pointer";
+        }
+        if (clearCustomerOrdersTimer) clearTimeout(clearCustomerOrdersTimer);
+        clearCustomerOrdersTimer = setTimeout(() => {
+          clearCustomerOrdersPending = false;
+          if (clearBtn) {
+            clearBtn.textContent = "Clear History";
+            clearBtn.className = "text-[11px] text-rose-500 hover:text-rose-700 hover:bg-rose-50 font-bold px-2.5 py-1 rounded-lg border border-rose-200 transition-colors cursor-pointer";
+          }
+          if (profClearBtn) {
+            profClearBtn.textContent = "Clear";
+            profClearBtn.className = "text-[10px] text-rose-500 hover:text-rose-700 hover:bg-rose-50 font-bold px-2 py-0.5 rounded-md border border-rose-200 transition-colors cursor-pointer";
+          }
+        }, 4000);
+        return;
+      }
+
+      // Second tap: execute immediate deletion
+      clearCustomerOrdersPending = false;
+      if (clearCustomerOrdersTimer) clearTimeout(clearCustomerOrdersTimer);
+
+      try {
+        localStorage.removeItem(CUSTOMER_ORDERS_STORAGE_KEY);
+        localStorage.removeItem("ghumo_customer_orders");
+        localStorage.setItem("ghumo_orders_cleared_at", new Date().toISOString());
+      } catch (err) {}
+
+      renderMyOrdersList();
+      const ordersBadge = document.getElementById("profOrdersBadge");
+      if (ordersBadge) {
+        ordersBadge.textContent = "0 Orders";
+      }
+      if (typeof renderProfileOrders === "function") renderProfileOrders();
+      showToast("Order history cleared ✅", 2000);
+    }
+
+    async function openMyOrdersModal() {
+      const profileModal = document.getElementById("customerProfileModal");
+      if (profileModal) profileModal.classList.add("hidden");
+
+      const modal = document.getElementById("myOrdersModal");
+      if (!modal) return;
+      modal.classList.remove("hidden");
+      updateCustomerBottomNav("orders");
+      renderMyOrdersList();
+
+      // Check for phone number to sync with Supabase customer_orders
+      const last = (typeof getLastCustomerDetails === "function") ? getLastCustomerDetails() : null;
+      const phone = last?.mobile_number;
+      if (sb && phone) {
+        try {
+          const { data, error } = await sb
+            .from("customer_orders")
+            .select("*")
+            .eq("mobile_number", phone)
+            .order("created_at", { ascending: false });
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const clearedAt = localStorage.getItem("ghumo_orders_cleared_at");
+            const filtered = clearedAt
+              ? data.filter(d => !d.created_at || new Date(d.created_at) > new Date(clearedAt))
+              : data;
+            if (filtered.length > 0) {
+              mergeSupabaseOrdersLocally(filtered);
+              renderMyOrdersList();
+            }
+          }
+        } catch (e) {}
+      }
+    }
+
+    function closeMyOrdersModal(syncNav = true) {
+      const modal = document.getElementById("myOrdersModal");
+      if (modal) modal.classList.add("hidden");
+      if (syncNav) {
+        updateCustomerBottomNav(isOffersFilterActive ? "offers" : "home");
+      }
+    }
+
+    function renderOffersBanner() {
+      const banner = document.getElementById("offersBanner");
+      if (!banner) return;
+      banner.innerHTML = `<div class="bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white rounded-2xl p-3 shadow-md flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center text-base shrink-0">🏷️</div>
+          <div class="min-w-0">
+            <div class="text-xs font-black uppercase tracking-wide flex items-center gap-1.5">
+              <span>Active Discount Offers</span>
+              <span class="bg-white text-red-600 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">Top % Off</span>
+            </div>
+            <p class="text-[11px] text-white/90 truncate">Wholesale parts with highest discounts first</p>
+          </div>
+        </div>
+        <button type="button" onclick="clearOffersFilter()" class="bg-white/20 hover:bg-white/30 text-white text-[11px] font-extrabold px-3 py-1.5 rounded-xl shrink-0 transition-colors cursor-pointer border border-white/20">
+          Show All Products ✕
+        </button>
+      </div>`;
+      banner.classList.remove("hidden");
+    }
+
+    function hideOffersBanner() {
+      const banner = document.getElementById("offersBanner");
+      if (!banner) return;
+      banner.innerHTML = "";
+      banner.classList.add("hidden");
+    }
+
+    function clearOffersFilter() {
+      isOffersFilterActive = false;
+      hideOffersBanner();
+      updateCustomerBottomNav("home");
+      renderCatalog();
+    }
+
+    // ==========================================
+    // CUSTOMER PROFILE & AUTO-GENERATED UNIQUE ID
+    // ==========================================
+    const CUSTOMER_PROFILE_STORAGE_KEY = "ghumobike_customer_profile";
+
+    function generateUniqueCustomerId() {
+      const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+      let rand = "";
+      for (let i = 0; i < 6; i++) {
+        rand += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return `GBS-${rand}`;
+    }
+
+    function getCustomerProfile() {
+      let profile = null;
+      try {
+        const raw = localStorage.getItem(CUSTOMER_PROFILE_STORAGE_KEY);
+        if (raw) profile = JSON.parse(raw);
+      } catch (e) {}
+
+      if (!profile || typeof profile !== "object") {
+        profile = {};
+      }
+
+      // Check legacy "gbs_last_customer" if fields are empty
+      if (!profile.name || !profile.phone) {
+        try {
+          const legacy = JSON.parse(localStorage.getItem("gbs_last_customer") || "null");
+          if (legacy) {
+            if (!profile.name && legacy.customer_name) profile.name = legacy.customer_name;
+            if (!profile.phone && legacy.mobile_number) profile.phone = legacy.mobile_number;
+            if (!profile.shop && legacy.shop_name_or_number) profile.shop = legacy.shop_name_or_number;
+            if (!profile.address && legacy.full_address) profile.address = legacy.full_address;
+            if (!profile.city && legacy.area_locality) profile.city = legacy.area_locality;
+            if (!profile.pin && legacy.pin_code) profile.pin = legacy.pin_code;
+          }
+        } catch (e) {}
+      }
+
+      if (!profile.id || !String(profile.id).startsWith("GBS-")) {
+        profile.id = generateUniqueCustomerId();
+        profile.created_at = new Date().toISOString();
+      }
+
+      try {
+        localStorage.setItem(CUSTOMER_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+      } catch (e) {}
+
+      return profile;
+    }
+
+    function saveCustomerProfile(data) {
+      if (!data || typeof data !== "object") return;
+      const current = getCustomerProfile();
+      const updated = {
+        ...current,
+        id: current.id || generateUniqueCustomerId(),
+        avatar: data.avatar !== undefined ? data.avatar : (current.avatar || ""),
+        name: String(data.name || "").trim().slice(0, 120),
+        phone: normalizeIndianMobile(String(data.phone || "").trim()) || String(data.phone || "").trim(),
+        shop: String(data.shop || "").trim().slice(0, 160),
+        address: String(data.address || "").trim().slice(0, 300),
+        city: String(data.city || data.area || "").trim().slice(0, 120),
+        pin: String(data.pin || "").trim().slice(0, 6),
+        updated_at: new Date().toISOString()
+      };
+
+      try {
+        localStorage.setItem(CUSTOMER_PROFILE_STORAGE_KEY, JSON.stringify(updated));
+      } catch (e) {}
+
+      saveLastCustomerDetails({
+        customer_name: updated.name,
+        mobile_number: updated.phone,
+        shop_name_or_number: updated.shop,
+        full_address: updated.address,
+        area_locality: updated.city,
+        pin_code: updated.pin
+      });
+
+      return updated;
+    }
+
+    function copyCustomerId() {
+      const profile = getCustomerProfile();
+      if (!profile || !profile.id) return;
+      if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(profile.id).then(() => {
+          const label = document.getElementById("copyCustIdLabel");
+          if (label) {
+            label.textContent = "Copied!";
+            setTimeout(() => { label.textContent = "Copy"; }, 2000);
+          }
+          showToast(`Customer ID copied: ${profile.id}`, 2000);
+        }).catch(() => {
+          showToast(`Customer ID: ${profile.id}`, 2500);
+        });
+      } else {
+        showToast(`Customer ID: ${profile.id}`, 2500);
+      }
+    }
+
+    function openCustomerProfileModal() {
+      const ordersModal = document.getElementById("myOrdersModal");
+      if (ordersModal) ordersModal.classList.add("hidden");
+
+      const modal = document.getElementById("customerProfileModal");
+      if (!modal) return;
+
+      backToProfileMain();
+
+      const profile = getCustomerProfile();
+
+      // Avatar & Initials
+      const avatarImg = document.getElementById("profAvatarImg");
+      const avatarPlaceholder = document.getElementById("profAvatarPlaceholder");
+      const avatarInitials = document.getElementById("profAvatarInitials");
+      if (avatarImg && avatarPlaceholder) {
+        if (profile.avatar) {
+          avatarImg.src = profile.avatar;
+          avatarImg.classList.remove("hidden");
+          avatarPlaceholder.classList.add("hidden");
+          if (avatarInitials) avatarInitials.classList.add("hidden");
+        } else {
+          avatarImg.src = "";
+          avatarImg.classList.add("hidden");
+          if (profile.name) {
+            const parts = profile.name.trim().split(/\s+/).filter(Boolean);
+            const inits = parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : parts[0].slice(0, 2).toUpperCase();
+            if (avatarInitials) {
+              avatarInitials.textContent = inits;
+              avatarInitials.classList.remove("hidden");
+            }
+            avatarPlaceholder.classList.add("hidden");
+          } else {
+            if (avatarInitials) {
+              avatarInitials.textContent = "G";
+              avatarInitials.classList.remove("hidden");
+            }
+            avatarPlaceholder.classList.add("hidden");
+          }
+        }
+      }
+
+      // Customer Details (Hero Card)
+      const nameEl = document.getElementById("profDisplayName");
+      if (nameEl) nameEl.textContent = profile.name || "Guest Customer";
+
+      const phoneEl = document.getElementById("profDisplayPhone");
+      if (phoneEl) {
+        const ph = profile.phone || "";
+        phoneEl.textContent = ph ? (ph.startsWith("+91") ? ph : `+91 ${ph}`) : "+91 Not specified";
+      }
+
+      const idText = document.getElementById("profileCustIdText");
+      if (idText) idText.textContent = profile.id;
+
+      // 2x2 Grid Counts
+      const orders = getStoredCustomerOrders();
+      const ordersGridCount = document.getElementById("profOrdersGridCount");
+      if (ordersGridCount) ordersGridCount.textContent = `${orders.length} Order${orders.length !== 1 ? "s" : ""}`;
+      const ordersBadge = document.getElementById("profOrdersBadge");
+      if (ordersBadge) {
+        ordersBadge.textContent = `${orders.length} Order${orders.length !== 1 ? "s" : ""}`;
+      }
+
+      const wishCountEl = document.getElementById("profWishlistCount");
+      if (wishCountEl) {
+        const count = (typeof wishlist !== "undefined" && wishlist.size) ? wishlist.size : (typeof loadWishlistStorage === "function" ? loadWishlistStorage().size : 0);
+        wishCountEl.textContent = `${count} Saved`;
+      }
+
+      const helpWa = document.getElementById("profHelpWaBtn");
+      if (helpWa) {
+        const text = `Hello GHUMO BIKE STORE, my Customer ID is ${profile.id}${profile.name ? ` (${profile.name})` : ""}. I need assistance with an order/part.`;
+        helpWa.href = `https://wa.me/91${WA_NUM}?text=${encodeURIComponent(text)}`;
+      }
+
+      // Delivery Address Summary Card
+      const sumNamePhone = document.getElementById("profSummaryNamePhone");
+      if (sumNamePhone) {
+        const ph = profile.phone ? (profile.phone.startsWith("+91") ? profile.phone : `+91 ${profile.phone}`) : "";
+        sumNamePhone.textContent = `${profile.name || "Customer"}${ph ? ` • ${ph}` : ""}`;
+      }
+      const sumShop = document.getElementById("profSummaryShop");
+      if (sumShop) {
+        if (profile.shop) {
+          sumShop.textContent = `Shop: ${profile.shop}`;
+          sumShop.classList.remove("hidden");
+        } else {
+          sumShop.classList.add("hidden");
+        }
+      }
+      const sumAddress = document.getElementById("profSummaryAddress");
+      if (sumAddress) {
+        if (profile.address) {
+          sumAddress.textContent = `${profile.address}${profile.city ? `, ${profile.city}` : ""}${profile.pin ? ` - ${profile.pin}` : ""}`;
+          sumAddress.className = "text-slate-700 mt-1 leading-relaxed text-xs";
+        } else {
+          sumAddress.textContent = "No delivery address saved yet. Tap 'Change' to add address.";
+          sumAddress.className = "text-slate-400 mt-1 leading-relaxed text-xs italic";
+        }
+      }
+
+      // Inline name edit reset
+      toggleEditProfileName(false);
+
+      // Address subtitle and display fields
+      const addrSubtitle = document.getElementById("profAddressSubtitle");
+      if (addrSubtitle) {
+        if (profile.address) {
+          addrSubtitle.textContent = profile.address + (profile.city ? `, ${profile.city}` : "");
+        } else {
+          addrSubtitle.textContent = "Saved delivery details";
+        }
+      }
+
+      const profAddrDisplayName = document.getElementById("profAddrDisplayName");
+      if (profAddrDisplayName) profAddrDisplayName.textContent = profile.name || "Not specified";
+
+      const profAddrDisplayPhone = document.getElementById("profAddrDisplayPhone");
+      if (profAddrDisplayPhone) profAddrDisplayPhone.textContent = profile.phone || "Not specified";
+
+      const profAddrDisplayShop = document.getElementById("profAddrDisplayShop");
+      if (profAddrDisplayShop) profAddrDisplayShop.textContent = profile.shop || "Not specified";
+
+      const profAddrDisplayAddress = document.getElementById("profAddrDisplayAddress");
+      if (profAddrDisplayAddress) profAddrDisplayAddress.textContent = profile.address || "Not specified";
+
+      const profAddrDisplayCity = document.getElementById("profAddrDisplayCity");
+      if (profAddrDisplayCity) profAddrDisplayCity.textContent = profile.city || "Not specified";
+
+      const profAddrDisplayPin = document.getElementById("profAddrDisplayPin");
+      if (profAddrDisplayPin) profAddrDisplayPin.textContent = profile.pin || "Not specified";
+
+      // Form inputs
+      const nameInput = document.getElementById("profName");
+      const phoneInput = document.getElementById("profPhone");
+      const shopInput = document.getElementById("profShop");
+      const addressInput = document.getElementById("profAddress");
+      const cityInput = document.getElementById("profCity");
+      const pinInput = document.getElementById("profPin");
+
+      if (nameInput) nameInput.value = profile.name || "";
+      if (phoneInput) phoneInput.value = profile.phone || "";
+      if (shopInput) shopInput.value = profile.shop || "";
+      if (addressInput) addressInput.value = profile.address || "";
+      if (cityInput) cityInput.value = profile.city || "";
+      if (pinInput) pinInput.value = profile.pin || "";
+
+      // Reset address view vs edit
+      toggleEditProfileAddress(false);
+
+      // WhatsApp direct pill button
+      const waBtn = document.getElementById("profileWaChatBtn");
+      if (waBtn) {
+        const text = `Hello GHUMO BIKE STORE, my Customer ID is ${profile.id}${profile.name ? ` (${profile.name})` : ""}. I want to inquire about two-wheeler spare parts.`;
+        waBtn.href = `https://wa.me/91${WA_NUM}?text=${encodeURIComponent(text)}`;
+      }
+
+      modal.classList.remove("hidden");
+      updateCustomerBottomNav("profile");
+    }
+
+    function closeCustomerProfileModal(syncNav = true) {
+      const modal = document.getElementById("customerProfileModal");
+      if (modal) modal.classList.add("hidden");
+      if (syncNav) {
+        updateCustomerBottomNav(isOffersFilterActive ? "offers" : "home");
+      }
+    }
+
+    function openProfileAddressEdit() {
+      openProfileSubView("address", true);
+    }
+
+    function openProfileSubView(subView, startInEdit = false) {
+      const mainView = document.getElementById("profMainView");
+      const ordersView = document.getElementById("profSubViewOrders");
+      const chatView = document.getElementById("profSubViewChat");
+      const addressView = document.getElementById("profSubViewAddress");
+
+      if (subView === "orders") {
+        closeCustomerProfileModal(false);
+        handleCustomerNav("orders");
+        return;
+      }
+
+      if (mainView) mainView.classList.add("hidden");
+      if (ordersView) { ordersView.classList.add("hidden"); ordersView.classList.remove("flex"); }
+      if (chatView) { chatView.classList.add("hidden"); chatView.classList.remove("flex"); }
+      if (addressView) { addressView.classList.add("hidden"); addressView.classList.remove("flex"); }
+
+      if (subView === "chat") {
+        if (chatView) {
+          chatView.classList.remove("hidden");
+          chatView.classList.add("flex");
+        }
+        renderProfileChatInquiries();
+      } else if (subView === "address") {
+        if (addressView) {
+          addressView.classList.remove("hidden");
+          addressView.classList.add("flex");
+        }
+        toggleEditProfileAddress(startInEdit !== false);
+      }
+    }
+
+    function backToProfileMain() {
+      const mainView = document.getElementById("profMainView");
+      const ordersView = document.getElementById("profSubViewOrders");
+      const chatView = document.getElementById("profSubViewChat");
+      const addressView = document.getElementById("profSubViewAddress");
+
+      if (ordersView) {
+        ordersView.classList.add("hidden");
+        ordersView.classList.remove("flex");
+      }
+      if (chatView) {
+        chatView.classList.add("hidden");
+        chatView.classList.remove("flex");
+      }
+      if (addressView) {
+        addressView.classList.add("hidden");
+        addressView.classList.remove("flex");
+      }
+      if (mainView) {
+        mainView.classList.remove("hidden");
+        mainView.classList.add("flex");
+      }
+
+      const orders = getStoredCustomerOrders();
+      const ordersBadge = document.getElementById("profOrdersBadge");
+      if (ordersBadge) {
+        ordersBadge.textContent = `${orders.length} Order${orders.length !== 1 ? "s" : ""}`;
+      }
+      const ordersGridCount = document.getElementById("profOrdersGridCount");
+      if (ordersGridCount) {
+        ordersGridCount.textContent = `${orders.length} Order${orders.length !== 1 ? "s" : ""}`;
+      }
+      const wishCountEl = document.getElementById("profWishlistCount");
+      if (wishCountEl) {
+        const count = (typeof wishlist !== "undefined" && wishlist.size) ? wishlist.size : (typeof loadWishlistStorage === "function" ? loadWishlistStorage().size : 0);
+        wishCountEl.textContent = `${count} Saved`;
+      }
+    }
+
+    function toggleProfilePolicyBox() {
+      const content = document.getElementById("profPolicyContent");
+      const chevron = document.getElementById("profPolicyChevron");
+      if (!content) return;
+      const isHidden = content.classList.contains("hidden");
+      if (isHidden) {
+        content.classList.remove("hidden");
+        if (chevron) chevron.style.transform = "rotate(180deg)";
+      } else {
+        content.classList.add("hidden");
+        if (chevron) chevron.style.transform = "rotate(0deg)";
+      }
+    }
+
+    let resetProfileCachePending = false;
+    let resetProfileCacheTimer = null;
+
+    function handleProfileResetCache(e) {
+      if (e) {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        if (typeof e.stopPropagation === "function") e.stopPropagation();
+      }
+      const btnTitle = document.getElementById("profResetCacheTitle");
+      const btnSub = document.getElementById("profResetCacheSub");
+      const btn = document.getElementById("profResetCacheBtn");
+
+      if (!resetProfileCachePending) {
+        resetProfileCachePending = true;
+        if (btnTitle) btnTitle.textContent = "⚠️ Tap again to confirm reset";
+        if (btnSub) btnSub.textContent = "Will clear profile, orders, and cache on this device";
+        if (btn) btn.classList.add("bg-rose-100/90");
+
+        if (resetProfileCacheTimer) clearTimeout(resetProfileCacheTimer);
+        resetProfileCacheTimer = setTimeout(() => {
+          resetProfileCachePending = false;
+          if (btnTitle) btnTitle.textContent = "Clear Local Cache / Reset Profile";
+          if (btnSub) btnSub.textContent = "Wipe saved name, address & cached orders on this device";
+          if (btn) btn.classList.remove("bg-rose-100/90");
+        }, 4000);
+        return;
+      }
+
+      // Second tap: execute reset
+      resetProfileCachePending = false;
+      if (resetProfileCacheTimer) clearTimeout(resetProfileCacheTimer);
+
+      try {
+        localStorage.removeItem("ghumo_customer_profile_v1");
+        localStorage.removeItem("ghumo_customer_orders_v1");
+        localStorage.removeItem("ghumo_customer_orders");
+        localStorage.removeItem("gbs_order_statuses");
+        localStorage.removeItem("gbs_wishlist");
+        localStorage.setItem("ghumo_orders_cleared_at", new Date().toISOString());
+      } catch (err) {}
+
+      getCustomerProfile();
+      openCustomerProfileModal();
+      showToast("Local profile & cache cleared ✅", 2000);
+    }
+
+    function handleProfileWishlistClick() {
+      const count = (typeof wishlist !== "undefined" && wishlist.size) ? wishlist.size : 0;
+      if (count === 0) {
+        showToast("Your Wishlist is empty. Tap ❤️ on any bike part to save it!", 2500);
+        return;
+      }
+      closeCustomerProfileModal();
+      const catalogEl = document.getElementById("catalogBox");
+      if (catalogEl) catalogEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      showToast(`You have ${count} saved part${count !== 1 ? 's' : ''} in Wishlist ❤️`, 2500);
+    }
+
+    function toggleEditProfileName(isEditing) {
+      const viewRow = document.getElementById("profNameViewRow");
+      const editRow = document.getElementById("profNameEditRow");
+      const input = document.getElementById("profNameInlineInput");
+      const profile = getCustomerProfile();
+
+      if (isEditing) {
+        if (viewRow) viewRow.classList.add("hidden");
+        if (editRow) editRow.classList.remove("hidden");
+        if (input) {
+          input.value = profile.name || "";
+          input.focus();
+        }
+      } else {
+        if (editRow) editRow.classList.add("hidden");
+        if (viewRow) viewRow.classList.remove("hidden");
+      }
+    }
+
+    function saveProfileNameInline() {
+      const input = document.getElementById("profNameInlineInput");
+      const name = input ? input.value.trim() : "";
+      const profile = getCustomerProfile();
+
+      const saved = saveCustomerProfile({
+        ...profile,
+        name
+      });
+
+      const nameEl = document.getElementById("profDisplayName");
+      if (nameEl) nameEl.textContent = name || "Guest Customer";
+
+      const avatarInitials = document.getElementById("profAvatarInitials");
+      const avatarPlaceholder = document.getElementById("profAvatarPlaceholder");
+      const avatarImg = document.getElementById("profAvatarImg");
+      if (avatarInitials && (!avatarImg || avatarImg.classList.contains("hidden"))) {
+        if (name) {
+          const parts = name.trim().split(/\s+/).filter(Boolean);
+          const inits = parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : parts[0].slice(0, 2).toUpperCase();
+          avatarInitials.textContent = inits;
+          avatarInitials.classList.remove("hidden");
+          if (avatarPlaceholder) avatarPlaceholder.classList.add("hidden");
+        } else {
+          avatarInitials.textContent = "G";
+          avatarInitials.classList.remove("hidden");
+          if (avatarPlaceholder) avatarPlaceholder.classList.add("hidden");
+        }
+      }
+
+      const sumNamePhone = document.getElementById("profSummaryNamePhone");
+      if (sumNamePhone) {
+        const ph = profile.phone ? (profile.phone.startsWith("+91") ? profile.phone : `+91 ${profile.phone}`) : "";
+        sumNamePhone.textContent = `${name || "Guest Customer"}${ph ? ` • ${ph}` : ""}`;
+      }
+
+      const profAddrDisplayName = document.getElementById("profAddrDisplayName");
+      if (profAddrDisplayName) profAddrDisplayName.textContent = name || "Not specified";
+
+      const formNameInput = document.getElementById("profName");
+      if (formNameInput) formNameInput.value = name;
+
+      const cName = document.getElementById("cName");
+      if (cName) cName.value = name;
+
+      showToast("Profile Name Updated ✓", 2000);
+      toggleEditProfileName(false);
+    }
+
+    function handleProfileAvatarUpload(e) {
+      const file = e.target && e.target.files ? e.target.files[0] : null;
+      if (!file) return;
+
+      if (!file.type.startsWith("image/")) {
+        showToast("Please select a valid image file.");
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        const dataUrl = evt.target.result;
+        const profile = getCustomerProfile();
+        saveCustomerProfile({
+          ...profile,
+          avatar: dataUrl
+        });
+
+        const avatarImg = document.getElementById("profAvatarImg");
+        const avatarPlaceholder = document.getElementById("profAvatarPlaceholder");
+        if (avatarImg && avatarPlaceholder) {
+          avatarImg.src = dataUrl;
+          avatarImg.classList.remove("hidden");
+          avatarPlaceholder.classList.add("hidden");
+        }
+        showToast("Profile Photo Updated ✓", 2000);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function renderProfileOrders() {
+      const container = document.getElementById("profOrdersListContainer");
+      if (!container) return;
+
+      const orders = getStoredCustomerOrders();
+      const profClearBtn = document.getElementById("profClearOrdersBtn");
+      if (profClearBtn) {
+        if (orders.length > 0) profClearBtn.classList.remove("hidden");
+        else profClearBtn.classList.add("hidden");
+      }
+      if (!orders.length) {
+        container.innerHTML = `<div class="py-8 text-center space-y-3 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs">
+          <div class="text-4xl">📦</div>
+          <div class="space-y-1">
+            <h3 class="text-sm font-extrabold text-slate-900">No orders placed yet</h3>
+            <p class="text-xs text-slate-500 max-w-xs mx-auto">Your placed spare parts orders and WhatsApp inquiries will be listed here with live status tracking.</p>
+          </div>
+          <button type="button" onclick="closeCustomerProfileModal(); viewAllProducts();" class="inline-block bg-gray-900 hover:bg-black text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-xs transition-transform active:scale-95 cursor-pointer">
+            Browse Spare Parts →
+          </button>
+        </div>`;
+        return;
+      }
+
+      container.innerHTML = orders.map(order => {
+        const badge = getOrderStatusBadge(order.status);
+        const trackUrl = getOrderTrackWaUrl(order);
+        const items = Array.isArray(order.items) ? order.items : [];
+        return `<div class="bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+          <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+            <div>
+              <span class="text-xs font-black text-slate-900">${escapeHtml(String(order.id))}</span>
+              <div class="text-[10px] text-slate-500 font-semibold mt-0.5">${escapeHtml(formatOrderDate(order.date))}</div>
+            </div>
+            <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${badge.cls}">${badge.text}</span>
+          </div>
+
+          <div class="space-y-1.5 bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+            <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ordered Items (${items.length})</div>
+            ${items.map(it => `
+              <div class="flex items-center justify-between text-xs text-slate-800">
+                <div class="min-w-0 flex-1 truncate pr-2">
+                  <span class="font-bold">${escapeHtml(it.name || "Spare Part")}</span>
+                  <span class="text-[10px] text-slate-500"> × ${it.qty || 1}</span>
+                </div>
+                <span class="font-extrabold text-slate-900 shrink-0">₹${it.subtotal || ((it.price || it.rate || 0) * (it.qty || 1))}</span>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="text-[11px] text-slate-600 space-y-0.5 leading-snug">
+            <div class="font-bold text-slate-800">${escapeHtml(order.customer_name || "Customer")}${order.mobile_number ? " • " + escapeHtml(order.mobile_number) : ""}</div>
+            ${order.shop_name_or_number ? `<div class="text-slate-600 font-medium">${escapeHtml(order.shop_name_or_number)}</div>` : ""}
+            <div class="text-slate-500 text-[10px] line-clamp-2">${escapeHtml(order.full_address || "")}</div>
+          </div>
+
+          <div class="flex items-center justify-between pt-1 border-t border-slate-100">
+            <div>
+              <span class="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Grand Total</span>
+              <div class="text-sm font-black text-red-600">₹${order.total_amount || 0}</div>
+            </div>
+            <a href="${escapeHtml(trackUrl)}" target="_blank" rel="noopener noreferrer" class="bg-green-600 hover:bg-green-700 active:scale-95 text-white text-xs font-extrabold px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer">
+              💬 Track on WhatsApp
+            </a>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    function getStoredChatInquiries() {
+      try {
+        const raw = localStorage.getItem("ghumobike_chat_inquiries");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (e) {}
+      return [];
+    }
+
+    function renderProfileChatInquiries() {
+      const container = document.getElementById("profChatHistoryContainer");
+      if (!container) return;
+
+      const inquiries = getStoredChatInquiries();
+      if (!inquiries.length) {
+        container.innerHTML = `<div class="py-8 text-center space-y-2.5 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs">
+          <div class="text-3xl">💬</div>
+          <div class="space-y-1">
+            <h4 class="text-xs font-extrabold text-slate-900">No inquiry messages yet</h4>
+            <p class="text-[11px] text-slate-500 max-w-xs mx-auto">Send an inquiry below to chat directly with our Faridabad store team on WhatsApp. All inquiries sent from this device will be logged here.</p>
+          </div>
+        </div>`;
+        return;
+      }
+
+      container.innerHTML = inquiries.map(inq => {
+        const timeStr = inq.time ? new Date(inq.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "";
+        const dateStr = inq.time ? new Date(inq.time).toLocaleDateString([], { month: 'short', day: 'numeric' }) : "";
+        return `<div class="bg-white border border-slate-200/90 rounded-2xl p-3 shadow-2xs space-y-1.5 text-xs">
+          <div class="flex items-center justify-between text-[10px] text-slate-400 font-semibold border-b border-slate-100 pb-1">
+            <span class="flex items-center gap-1 text-emerald-700 font-bold">
+              <span>✓ Sent to WhatsApp</span>
+            </span>
+            <span>${escapeHtml(dateStr)} ${escapeHtml(timeStr)}</span>
+          </div>
+          <div class="text-slate-800 font-medium leading-relaxed">${escapeHtml(inq.text || "")}</div>
+        </div>`;
+      }).join("");
+    }
+
+    function sendProfileChatInquiry() {
+      const input = document.getElementById("profChatInput");
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text) {
+        showToast("Please enter your query.");
+        return;
+      }
+
+      const profile = getCustomerProfile();
+      const inq = {
+        id: "INQ-" + Date.now().toString(36).toUpperCase(),
+        customerId: profile.id,
+        text,
+        time: new Date().toISOString()
+      };
+
+      const inquiries = getStoredChatInquiries();
+      inquiries.unshift(inq);
+      try {
+        localStorage.setItem("ghumobike_chat_inquiries", JSON.stringify(inquiries.slice(0, 50)));
+      } catch (e) {}
+
+      input.value = "";
+      renderProfileChatInquiries();
+
+      const waMsg = `Hello GHUMO BIKE STORE,\nCustomer ID: ${profile.id}${profile.name ? ` (${profile.name})` : ""}\n\nQuery: ${text}`;
+      const url = `https://wa.me/91${WA_NUM}?text=${encodeURIComponent(waMsg)}`;
+      window.open(url, "_blank");
+      showToast("Query logged & WhatsApp opened ✓", 2500);
+    }
+
+    function toggleEditProfileAddress(isEditing) {
+      const viewCard = document.getElementById("profAddrViewCard");
+      const editCard = document.getElementById("profAddrEditCard");
+      const banner = document.getElementById("profileSaveSuccessBanner");
+      if (banner) banner.classList.add("hidden");
+
+      const footerSaveBtn = document.getElementById("profFooterSaveBtn");
+      const footerEditBtn = document.getElementById("profFooterEditBtn");
+
+      if (isEditing) {
+        if (viewCard) viewCard.classList.add("hidden");
+        if (editCard) editCard.classList.remove("hidden");
+
+        if (footerSaveBtn) {
+          footerSaveBtn.classList.remove("hidden");
+          footerSaveBtn.classList.add("flex");
+        }
+        if (footerEditBtn) {
+          footerEditBtn.classList.add("hidden");
+          footerEditBtn.classList.remove("flex");
+        }
+
+        const profile = getCustomerProfile();
+        const nameInput = document.getElementById("profName");
+        const phoneInput = document.getElementById("profPhone");
+        const shopInput = document.getElementById("profShop");
+        const addressInput = document.getElementById("profAddress");
+        const cityInput = document.getElementById("profCity");
+        const pinInput = document.getElementById("profPin");
+
+        if (nameInput) nameInput.value = profile.name || "";
+        if (phoneInput) phoneInput.value = profile.phone || "";
+        if (shopInput) shopInput.value = profile.shop || "";
+        if (addressInput) addressInput.value = profile.address || "";
+        if (cityInput) cityInput.value = profile.city || "";
+        if (pinInput) pinInput.value = profile.pin || "";
+      } else {
+        if (editCard) editCard.classList.add("hidden");
+        if (viewCard) viewCard.classList.remove("hidden");
+
+        if (footerSaveBtn) {
+          footerSaveBtn.classList.add("hidden");
+          footerSaveBtn.classList.remove("flex");
+        }
+        if (footerEditBtn) {
+          footerEditBtn.classList.remove("hidden");
+          footerEditBtn.classList.add("flex");
+        }
+      }
+    }
+
+    function saveProfileAddressFromSubPanel() {
+      const nameInput = document.getElementById("profName");
+      const phoneInput = document.getElementById("profPhone");
+      const shopInput = document.getElementById("profShop");
+      const addressInput = document.getElementById("profAddress");
+      const cityInput = document.getElementById("profCity");
+      const pinInput = document.getElementById("profPin");
+      const banner = document.getElementById("profileSaveSuccessBanner");
+      const saveBtn = document.getElementById("saveProfileBtn");
+      const saveBtnText = document.getElementById("saveProfileBtnText");
+      const saveBtnIcon = document.getElementById("saveProfileBtnIcon");
+
+      const name = nameInput ? nameInput.value.trim() : "";
+      const rawPhone = phoneInput ? phoneInput.value.trim() : "";
+      const shop = shopInput ? shopInput.value.trim() : "";
+      const address = addressInput ? addressInput.value.trim() : "";
+      const city = cityInput ? cityInput.value.trim() : "";
+      const pin = pinInput ? pinInput.value.trim() : "";
+
+      const normalizedPhone = rawPhone ? normalizeIndianMobile(rawPhone) : "";
+      const phoneToSave = normalizedPhone || rawPhone;
+
+      const current = getCustomerProfile();
+      const saved = saveCustomerProfile({
+        ...current,
+        name,
+        phone: phoneToSave,
+        shop,
+        address,
+        city,
+        pin
+      });
+
+      // Sync into Shopping Cart / Checkout delivery details state
+      const cName = document.getElementById("cName");
+      const cPhone = document.getElementById("cPhone");
+      const cShop = document.getElementById("cShop");
+      const cAddress = document.getElementById("cAddress");
+      const cArea = document.getElementById("cArea");
+      const cPin = document.getElementById("cPin");
+
+      if (cName) cName.value = name;
+      if (cPhone) cPhone.value = phoneToSave;
+      if (cShop) cShop.value = shop;
+      if (cAddress) cAddress.value = address;
+      if (cArea) cArea.value = city;
+      if (cPin) cPin.value = pin;
+
+      // Update Display elements
+      const profDisplayName = document.getElementById("profDisplayName");
+      if (profDisplayName) profDisplayName.textContent = name || "Guest Customer";
+
+      const profDisplayPhone = document.getElementById("profDisplayPhone");
+      if (profDisplayPhone) {
+        const ph = phoneToSave || "";
+        profDisplayPhone.textContent = ph ? (ph.startsWith("+91") ? ph : `+91 ${ph}`) : "+91 Not specified";
+      }
+
+      const avatarInitials = document.getElementById("profAvatarInitials");
+      const avatarPlaceholder = document.getElementById("profAvatarPlaceholder");
+      const avatarImg = document.getElementById("profAvatarImg");
+      if (avatarInitials && (!avatarImg || avatarImg.classList.contains("hidden"))) {
+        if (name) {
+          const parts = name.trim().split(/\s+/).filter(Boolean);
+          const inits = parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : parts[0].slice(0, 2).toUpperCase();
+          avatarInitials.textContent = inits;
+          avatarInitials.classList.remove("hidden");
+          if (avatarPlaceholder) avatarPlaceholder.classList.add("hidden");
+        } else {
+          avatarInitials.textContent = "G";
+          avatarInitials.classList.remove("hidden");
+          if (avatarPlaceholder) avatarPlaceholder.classList.add("hidden");
+        }
+      }
+
+      // Update Delivery Address Summary Card
+      const sumNamePhone = document.getElementById("profSummaryNamePhone");
+      if (sumNamePhone) {
+        const ph = phoneToSave ? (phoneToSave.startsWith("+91") ? phoneToSave : `+91 ${phoneToSave}`) : "";
+        sumNamePhone.textContent = `${name || "Guest Customer"}${ph ? ` • ${ph}` : ""}`;
+      }
+      const sumShop = document.getElementById("profSummaryShop");
+      if (sumShop) {
+        if (shop) {
+          sumShop.textContent = `Shop: ${shop}`;
+          sumShop.classList.remove("hidden");
+        } else {
+          sumShop.classList.add("hidden");
+        }
+      }
+      const sumAddress = document.getElementById("profSummaryAddress");
+      if (sumAddress) {
+        if (address) {
+          sumAddress.textContent = `${address}${city ? `, ${city}` : ""}${pin ? ` - ${pin}` : ""}`;
+          sumAddress.className = "text-slate-700 mt-1 leading-relaxed text-xs";
+        } else {
+          sumAddress.textContent = "No delivery address saved yet. Tap 'Change' to add address.";
+          sumAddress.className = "text-slate-400 mt-1 leading-relaxed text-xs italic";
+        }
+      }
+
+      const profAddrDisplayName = document.getElementById("profAddrDisplayName");
+      if (profAddrDisplayName) profAddrDisplayName.textContent = name || "Not specified";
+
+      const profAddrDisplayPhone = document.getElementById("profAddrDisplayPhone");
+      if (profAddrDisplayPhone) profAddrDisplayPhone.textContent = phoneToSave || "Not specified";
+
+      const profAddrDisplayShop = document.getElementById("profAddrDisplayShop");
+      if (profAddrDisplayShop) profAddrDisplayShop.textContent = shop || "Not specified";
+
+      const profAddrDisplayAddress = document.getElementById("profAddrDisplayAddress");
+      if (profAddrDisplayAddress) profAddrDisplayAddress.textContent = address || "Not specified";
+
+      const profAddrDisplayCity = document.getElementById("profAddrDisplayCity");
+      if (profAddrDisplayCity) profAddrDisplayCity.textContent = city || "Not specified";
+
+      const profAddrDisplayPin = document.getElementById("profAddrDisplayPin");
+      if (profAddrDisplayPin) profAddrDisplayPin.textContent = pin || "Not specified";
+
+      const addrSubtitle = document.getElementById("profAddressSubtitle");
+      if (addrSubtitle) {
+        if (address) {
+          addrSubtitle.textContent = address + (city ? `, ${city}` : "");
+        } else {
+          addrSubtitle.textContent = "Saved delivery details";
+        }
+      }
+
+      if (banner) banner.classList.remove("hidden");
+
+      // Show top header checkmark badge (✓ Saved)
+      const savedBadge = document.getElementById("profAddressSavedBadge");
+      if (savedBadge) {
+        savedBadge.classList.remove("hidden");
+        savedBadge.classList.add("flex");
+        setTimeout(() => {
+          if (savedBadge) {
+            savedBadge.classList.add("hidden");
+            savedBadge.classList.remove("flex");
+          }
+        }, 3500);
+      }
+
+      const footerSaveText = document.getElementById("profFooterSaveText");
+      if (footerSaveText) footerSaveText.textContent = "Saved ✓";
+
+      if (saveBtn) {
+        saveBtn.classList.remove("bg-[#dc2626]", "hover:bg-red-700");
+        saveBtn.classList.add("bg-emerald-600", "hover:bg-emerald-700");
+        if (saveBtnText) saveBtnText.textContent = "Saved ✓";
+        if (saveBtnIcon) saveBtnIcon.textContent = "✓";
+      }
+
+      showToast("✓ Address Saved Successfully!", 2500);
+
+      setTimeout(() => {
+        if (saveBtn) {
+          saveBtn.classList.remove("bg-[#dc2626]", "hover:bg-red-700");
+          saveBtn.classList.add("bg-emerald-600", "hover:bg-emerald-700");
+          if (saveBtnText) saveBtnText.textContent = "Save Address";
+          if (saveBtnIcon) saveBtnIcon.textContent = "💾";
+        }
+        if (footerSaveText) footerSaveText.textContent = "Save";
+        toggleEditProfileAddress(false);
+      }, 1000);
+    }
+
+    function handleSaveCustomerProfile(ev) {
+      if (ev) ev.preventDefault();
+      saveProfileAddressFromSubPanel();
+    }
+
+    function handleSaveCustomerProfileDirect() {
+      saveProfileAddressFromSubPanel();
+    }
+
+    function updateCustomerBottomNav(tab) {
+      let normalizedTab = tab || "home";
+      if (normalizedTab === "search") normalizedTab = "offers";
+      if (normalizedTab === "whatsapp") normalizedTab = "orders";
+      if (normalizedTab === "login") normalizedTab = "profile";
+      activeBottomTab = normalizedTab;
+      const tabs = ["home", "categories", "offers", "orders", "profile"];
+      tabs.forEach(t => {
+        const btn = document.getElementById(`cNav_${t}`) || (t === "profile" ? document.getElementById("cNav_login") : null);
+        if (!btn) return;
+        const isAct = t === activeBottomTab;
+        const existingInd = btn.querySelector(".cnav-indicator");
+        if (existingInd) existingInd.remove();
+
+        if (isAct) {
+          btn.className = "relative flex-1 h-full py-1.5 flex flex-col items-center justify-center cursor-pointer transition-colors text-[#dc2626]";
+          const ind = document.createElement("div");
+          ind.className = "cnav-indicator absolute bottom-0 left-1/2 -translate-x-1/2 h-[3px] w-12 bg-[#dc2626] rounded-t-full";
+          btn.appendChild(ind);
+        } else {
+          btn.className = "relative flex-1 h-full py-1.5 flex flex-col items-center justify-center cursor-pointer transition-colors text-slate-700 hover:text-slate-900";
+        }
+      });
+    }
+
+    function viewAllProducts() {
+      isOffersFilterActive = false;
+      hideOffersBanner();
+      activeBottomTab = "home";
+      updateCustomerBottomNav("home");
+      activeCat = "All Items";
+      activeBrand = null;
+      query = "";
+      const searchInput = document.getElementById("searchInput");
+      if (searchInput) searchInput.value = "";
+      const clearBtn = document.getElementById("clearBtn");
+      if (clearBtn) clearBtn.classList.add("hidden");
+      renderCategoryPills();
+      renderBrandStrip();
+      renderCatalog();
+    }
+
+    function handleCustomerNav(tab) {
+      const profileModal = document.getElementById("customerProfileModal");
+      const ordersModal = document.getElementById("myOrdersModal");
+
+      // Immediately dismiss Customer Profile view whenever user taps another tab
+      if (tab !== "profile" && tab !== "login") {
+        if (profileModal) profileModal.classList.add("hidden");
+      }
+
+      // Immediately dismiss My Orders modal whenever user taps another tab
+      if (tab !== "orders" && tab !== "whatsapp") {
+        if (ordersModal) ordersModal.classList.add("hidden");
+      }
+
+      if (tab === "home") {
+        isOffersFilterActive = false;
+        hideOffersBanner();
+        updateCustomerBottomNav("home");
+        viewAllProducts();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (tab === "categories") {
+        isOffersFilterActive = false;
+        hideOffersBanner();
+        updateCustomerBottomNav("categories");
+        const catBar = document.getElementById("categoryBar");
+        if (catBar) {
+          catBar.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      } else if (tab === "offers" || tab === "search") {
+        isOffersFilterActive = true;
+        updateCustomerBottomNav("offers");
+        renderOffersBanner();
+        renderCatalog();
+        const target = document.getElementById("offersBanner") || document.getElementById("catalogToolbar");
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      } else if (tab === "orders" || tab === "whatsapp") {
+        if (ordersModal && !ordersModal.classList.contains("hidden")) {
+          closeMyOrdersModal();
+        } else {
+          updateCustomerBottomNav("orders");
+          openMyOrdersModal();
+        }
+      } else if (tab === "profile" || tab === "login") {
+        if (profileModal && !profileModal.classList.contains("hidden")) {
+          closeCustomerProfileModal();
+        } else {
+          updateCustomerBottomNav("profile");
+          openCustomerProfileModal();
+        }
+      }
+    }
+
     let pendingDeleteId = null;
     let singleCheckoutItemId = null;
     let pendingFormPhotoBlob = null;
@@ -1757,13 +3289,36 @@ function normalizeSpokenQuery(text) {
       const isZoomed = lbScale > 1.05;
       isLightboxZoomed = isZoomed;
 
+      const bottomBar = document.getElementById("lightboxBottomControlBar");
+      const zoomBadgeText = document.getElementById("lightboxZoomBadgeText");
+      if (zoomBadgeText) {
+        zoomBadgeText.textContent = isZoomed ? "2x" : "1x";
+      }
+      const zoomBtn = document.getElementById("lightboxZoomToggleBtn");
+      if (zoomBtn) {
+        if (isZoomed) {
+          zoomBtn.className = "pointer-events-auto bg-[#051329] text-white border border-[#051329] text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 cursor-pointer active:scale-95 transition-all";
+        } else {
+          zoomBtn.className = "pointer-events-auto bg-white/95 hover:bg-slate-100 text-[#051329] border border-slate-200/80 text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 cursor-pointer active:scale-95 transition-all";
+        }
+      }
+
+      const lastSlideOverlay = document.getElementById("lightboxLastSlideOverlay");
+      if (lastSlideOverlay) {
+        if (isZoomed) {
+          lastSlideOverlay.classList.add("hidden");
+        } else if (activeLightboxSlide === lightboxPhotos.length - 1 && activeLightboxProductId) {
+          lastSlideOverlay.classList.remove("hidden");
+        }
+      }
+
       if (isZoomed) {
         wrap.classList.remove("cursor-zoom-in");
         wrap.classList.add("cursor-grab");
         if (zoomIcon) zoomIcon.textContent = "🔍−";
         if (resetBadge) {
           resetBadge.classList.remove("hidden");
-          if (badgeText) badgeText.textContent = `${lbScale.toFixed(1)}x (Reset)`;
+          if (badgeText) badgeText.textContent = "2x (Reset)";
         }
         if (overlay && !overlay.classList.contains("hidden")) {
           overlay.dataset.wasOpenBeforeZoom = "1";
@@ -1772,6 +3327,7 @@ function normalizeSpokenQuery(text) {
         if (prevBtn) prevBtn.classList.add("hidden");
         if (nextBtn) nextBtn.classList.add("hidden");
         if (dotsWrap) dotsWrap.classList.add("hidden");
+        if (bottomBar) bottomBar.classList.add("hidden");
       } else {
         wrap.classList.remove("cursor-grab", "active:cursor-grabbing");
         wrap.classList.add("cursor-zoom-in");
@@ -1782,9 +3338,16 @@ function normalizeSpokenQuery(text) {
           overlay.classList.remove("hidden");
         }
         if (lightboxPhotos.length > 1) {
-          if (prevBtn) prevBtn.classList.remove("hidden");
-          if (nextBtn) nextBtn.classList.remove("hidden");
+          if (prevBtn) {
+            if (activeLightboxSlide > 0) prevBtn.classList.remove("hidden");
+            else prevBtn.classList.add("hidden");
+          }
+          if (nextBtn) {
+            if (activeLightboxSlide < lightboxPhotos.length - 1) nextBtn.classList.remove("hidden");
+            else nextBtn.classList.add("hidden");
+          }
           if (dotsWrap) dotsWrap.classList.remove("hidden");
+          if (bottomBar) bottomBar.classList.add("hidden");
         }
       }
     }
@@ -1801,7 +3364,7 @@ function normalizeSpokenQuery(text) {
       if (lbScale > 1.05) {
         resetLightboxZoom(true);
       } else {
-        lbScale = 2.2;
+        lbScale = 2.0;
         lbPanX = 0;
         lbPanY = 0;
         updateLightboxTransform(true);
@@ -1816,7 +3379,7 @@ function normalizeSpokenQuery(text) {
         const rect = container ? container.getBoundingClientRect() : { width: 300, height: 300, left: 0, top: 0 };
         const relX = tapX - rect.left - rect.width / 2;
         const relY = tapY - rect.top - rect.height / 2;
-        lbScale = 2.2;
+        lbScale = 2.0;
         lbPanX = -relX * 0.65;
         lbPanY = -relY * 0.65;
         updateLightboxTransform(true);
@@ -1975,10 +3538,10 @@ function normalizeSpokenQuery(text) {
     }
 
     function handleLbMouseDown(e) {
+      lbMouseIsDown = true;
+      lbMouseStartX = e.clientX;
+      lbMouseStartY = e.clientY;
       if (lbScale > 1.05) {
-        lbMouseIsDown = true;
-        lbMouseStartX = e.clientX;
-        lbMouseStartY = e.clientY;
         const wrap = document.getElementById("lightboxZoomWrap");
         if (wrap) wrap.classList.add("cursor-grabbing");
       }
@@ -1996,12 +3559,24 @@ function normalizeSpokenQuery(text) {
       }
     }
 
-    function handleLbMouseUp() {
+    function handleLbMouseUp(e) {
       if (lbMouseIsDown) {
         lbMouseIsDown = false;
         const wrap = document.getElementById("lightboxZoomWrap");
         if (wrap) wrap.classList.remove("cursor-grabbing");
-        updateLightboxTransform(true);
+        if (lbScale > 1.05) {
+          updateLightboxTransform(true);
+        } else if (e) {
+          const dx = e.clientX - lbMouseStartX;
+          const dy = e.clientY - lbMouseStartY;
+          if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 35) {
+            if (dx < 0) {
+              slideLightboxPhoto(1);
+            } else {
+              slideLightboxPhoto(-1);
+            }
+          }
+        }
       }
     }
 
@@ -2057,10 +3632,15 @@ function normalizeSpokenQuery(text) {
       const currentUrl = lightboxPhotos[activeLightboxSlide] || "";
       const imgEl = document.getElementById("lightboxImg");
       const badge = document.getElementById("lightboxSlideBadge");
+      const badgeText = document.getElementById("lightboxSlideBadgeText");
       const prevBtn = document.getElementById("lightboxPrevBtn");
       const nextBtn = document.getElementById("lightboxNextBtn");
       const dotsWrap = document.getElementById("lightboxDotsWrap");
-      const detailsOverlay = document.getElementById("lightboxDetailsOverlay");
+      const rangeSlider = document.getElementById("lightboxRangeSlider");
+      const stepLabel = document.getElementById("lightboxSliderStepLabel");
+      const bottomBar = document.getElementById("lightboxBottomControlBar");
+      const lastSlideOverlay = document.getElementById("lightboxLastSlideOverlay");
+      const lastSlideContent = document.getElementById("lightboxLastSlideSpecsContent");
 
       resetLightboxZoom(false);
 
@@ -2072,45 +3652,88 @@ function normalizeSpokenQuery(text) {
       }
 
       const total = lightboxPhotos.length;
-      const currentProduct = activeLightboxProductId ? items.find(i => String(i.id) === String(activeLightboxProductId)) : null;
-      const hasSpecs = currentProduct ? (typeof hasAnyProductSpecs === "function" ? hasAnyProductSpecs(currentProduct) : false) : false;
+      const isFinalSlide = (activeLightboxSlide === total - 1) && Boolean(activeLightboxProductId);
 
-      if (badge) {
-        let sub = "";
-        if (hasSpecs) {
-          if (total === 3) {
-            const labels = ["Main View", "Angle View", "Detail View"];
-            sub = labels[activeLightboxSlide] ? ` • ${labels[activeLightboxSlide]}` : "";
-          } else if (total === 2) {
-            const labels = ["Main View", "Detail View"];
-            sub = labels[activeLightboxSlide] ? ` • ${labels[activeLightboxSlide]}` : "";
+      if (badgeText) {
+        badgeText.textContent = `${activeLightboxSlide + 1}/${total}`;
+      } else if (badge) {
+        badge.textContent = `${activeLightboxSlide + 1}/${total}`;
+      }
+
+      if (lastSlideOverlay && lastSlideContent) {
+        if (isFinalSlide) {
+          const x = items.find(i => String(i.id) === String(activeLightboxProductId));
+          if (x) {
+            const specs = typeof deriveProductSpecs === "function" ? deriveProductSpecs(x) : {};
+            const infoBike = specs.bikes || (x.spec && /splendor|deluxe|passion|shine|unicorn|pulsar|apache|platina/i.test(x.spec) ? x.spec : "") || x.category || "All Compatible Bikes";
+            const infoMaterial = specs.material || (x.spec && !/splendor|deluxe|passion|shine|unicorn|pulsar|apache|platina/i.test(x.spec) ? x.spec : "") || "OEM Standard";
+            const infoWarranty = specs.warranty || "100% Genuine";
+
+            lastSlideContent.innerHTML = `
+              <div>
+                <div class="text-[9px] text-slate-300 font-medium leading-tight">Bike</div>
+                <div class="text-[10.5px] text-white font-bold leading-snug truncate">${escapeHtml(infoBike)}</div>
+              </div>
+              <div>
+                <div class="text-[9px] text-slate-300 font-medium leading-tight">Material</div>
+                <div class="text-[10.5px] text-white font-bold leading-snug truncate">${escapeHtml(infoMaterial)}</div>
+              </div>
+              <div>
+                <div class="text-[9px] text-slate-300 font-medium leading-tight">Warranty</div>
+                <div class="text-[10.5px] text-white font-bold leading-snug truncate">${escapeHtml(infoWarranty)}</div>
+              </div>
+              ${specs.colour ? `
+              <div>
+                <div class="text-[9px] text-slate-300 font-medium leading-tight">Colour</div>
+                <div class="text-[10.5px] text-white font-bold leading-snug truncate">${escapeHtml(specs.colour)}</div>
+              </div>` : ''}
+            `;
+            lastSlideOverlay.classList.remove("hidden");
+          } else {
+            lastSlideOverlay.classList.add("hidden");
           }
+        } else {
+          lastSlideOverlay.classList.add("hidden");
         }
-        badge.textContent = `📷 ${activeLightboxSlide + 1} / ${total}${sub}`;
+      }
+
+      if (rangeSlider) {
+        rangeSlider.max = Math.max(0, total - 1);
+        rangeSlider.value = activeLightboxSlide;
+      }
+      if (stepLabel) {
+        stepLabel.textContent = `${activeLightboxSlide + 1}/${total}`;
       }
 
       if (total > 1) {
-        if (prevBtn) prevBtn.classList.remove("hidden");
-        if (nextBtn) nextBtn.classList.remove("hidden");
+        if (prevBtn) {
+          if (activeLightboxSlide > 0) prevBtn.classList.remove("hidden");
+          else prevBtn.classList.add("hidden");
+        }
+        if (nextBtn) {
+          if (activeLightboxSlide < total - 1) nextBtn.classList.remove("hidden");
+          else nextBtn.classList.add("hidden");
+        }
         if (dotsWrap) {
           dotsWrap.classList.remove("hidden");
           dotsWrap.innerHTML = lightboxPhotos.map((_, i) => {
             const active = i === activeLightboxSlide;
-            return `<button type="button" onclick="renderLightboxSlide(${i})" class="${active ? 'w-4 h-2.5 rounded-full bg-amber-400' : 'w-2.5 h-2.5 rounded-full bg-white/40 hover:bg-white/70'} transition-all shadow" aria-label="Go to photo ${i + 1}"></button>`;
+            return `<button type="button" onclick="event.stopPropagation(); renderLightboxSlide(${i});" ontouchstart="event.stopPropagation();" ontouchend="event.stopPropagation(); event.preventDefault(); renderLightboxSlide(${i});" class="${active ? 'w-4 h-2 rounded-full bg-amber-400 shadow-xs' : 'w-2 h-2 rounded-full bg-white/60 hover:bg-white shadow-xs'} transition-all cursor-pointer select-none" aria-label="Go to photo ${i + 1}"></button>`;
           }).join("");
         }
+        if (bottomBar) bottomBar.classList.add("hidden");
       } else {
         if (prevBtn) prevBtn.classList.add("hidden");
         if (nextBtn) nextBtn.classList.add("hidden");
         if (dotsWrap) dotsWrap.classList.add("hidden");
+        if (bottomBar) bottomBar.classList.add("hidden");
       }
+    }
 
-      // Automatic display of details overlay on the final slide ONLY if specs exist
-      const isFinalSlide = hasSpecs && (total >= 2) && (activeLightboxSlide === total - 1);
-      if (isFinalSlide && activeLightboxProductId) {
-        toggleLightboxDetails(true);
-      } else if (!isFinalSlide && detailsOverlay && !detailsOverlay.dataset.userOpened) {
-        toggleLightboxDetails(false);
+    function handleLightboxSliderInput(val) {
+      const idx = parseInt(val, 10);
+      if (!isNaN(idx) && idx >= 0 && idx < lightboxPhotos.length) {
+        renderLightboxSlide(idx);
       }
     }
 
@@ -2119,8 +3742,8 @@ function normalizeSpokenQuery(text) {
       const total = lightboxPhotos.length;
       if (total <= 1) return;
       let next = activeLightboxSlide + dir;
-      if (next < 0) next = total - 1;
-      if (next >= total) next = 0;
+      if (next < 0) next = 0;
+      if (next >= total) next = total - 1;
       renderLightboxSlide(next);
     }
 
@@ -2132,13 +3755,13 @@ function normalizeSpokenQuery(text) {
       const qty = cart[activeLightboxProductId] || 0;
 
       if (qty > 0) {
-        cartWrap.innerHTML = `<div class="bg-gray-800 text-white border border-white/20 rounded-xl px-2.5 py-1.5 text-xs font-black flex items-center gap-2.5">
-          <button type="button" onclick="addCart('${sid}', -1)" class="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold" aria-label="Decrease quantity">−</button>
-          <span class="min-w-[16px] text-center">${qty}</span>
-          <button type="button" onclick="addCart('${sid}', 1)" class="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold" aria-label="Increase quantity">+</button>
+        cartWrap.innerHTML = `<div class="bg-[#051329] text-white rounded-lg px-2 py-1 text-xs font-black flex items-center gap-2 shadow-xs">
+          <button type="button" onclick="addCart('${sid}', -1); updateLightboxCartAction();" class="w-5 h-5 rounded bg-white/20 hover:bg-white/30 flex items-center justify-center font-bold" aria-label="Decrease quantity">−</button>
+          <span class="min-w-[14px] text-center text-xs">${qty}</span>
+          <button type="button" onclick="addCart('${sid}', 1); updateLightboxCartAction();" class="w-5 h-5 rounded bg-white/20 hover:bg-white/30 flex items-center justify-center font-bold" aria-label="Increase quantity">+</button>
         </div>`;
       } else {
-        cartWrap.innerHTML = `<button type="button" onclick="addCart('${sid}', 1)" class="bg-gray-800 hover:bg-gray-700 text-white text-xs font-black px-3.5 py-2 rounded-xl border border-white/20 shadow">
+        cartWrap.innerHTML = `<button type="button" onclick="addCart('${sid}', 1); updateLightboxCartAction();" class="bg-[#051329] hover:bg-[#0a1e3f] active:scale-95 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-xs transition-transform cursor-pointer">
           + Add to Cart
         </button>`;
       }
@@ -2158,8 +3781,10 @@ function normalizeSpokenQuery(text) {
       const nextBtn = document.getElementById("lightboxNextBtn");
       const dotsWrap = document.getElementById("lightboxDotsWrap");
       const badge = document.getElementById("lightboxSlideBadge");
+      const badgeText = document.getElementById("lightboxSlideBadgeText");
       const cartWrap = document.getElementById("lightboxCartActionWrap");
       const waActionBtn = document.getElementById("lightboxWaActionBtn");
+      const lastSlideOverlay = document.getElementById("lightboxLastSlideOverlay");
 
       if (!modal || !imgEl) return;
 
@@ -2168,6 +3793,8 @@ function normalizeSpokenQuery(text) {
       activeLightboxSlide = 0;
       resetLightboxZoom(false);
       setupLightboxTouchListeners();
+
+      if (lastSlideOverlay) lastSlideOverlay.classList.add("hidden");
 
       imgEl.onerror = () => {
         showToast("Photo could not be loaded", 2200, true);
@@ -2183,7 +3810,8 @@ function normalizeSpokenQuery(text) {
       if (prevBtn) prevBtn.classList.add("hidden");
       if (nextBtn) nextBtn.classList.add("hidden");
       if (dotsWrap) dotsWrap.classList.add("hidden");
-      if (badge) badge.textContent = "📷 1 / 1";
+      if (badgeText) badgeText.textContent = "1/1";
+      else if (badge) badge.textContent = "📷 1/1";
       if (cartWrap) cartWrap.innerHTML = "";
       if (waActionBtn) {
         waActionBtn.href = `https://wa.me/91${WA_NUM}?text=${encodeURIComponent("Hello GHUMO BIKE STORE, I am checking this part photo.")}`;
@@ -2192,8 +3820,11 @@ function normalizeSpokenQuery(text) {
       modal.classList.remove("hidden");
     }
 
-    function openPartPhotoLightbox(id, initialSlide = 0) {
-      const x = items.find(i => String(i.id) === String(id));
+    function openPartPhotoLightbox(idOrItem, initialSlide = 0) {
+      const targetId = (typeof idOrItem === "object" && idOrItem !== null) ? (idOrItem.id || idOrItem.code) : idOrItem;
+      const x = (typeof idOrItem === "object" && idOrItem !== null && idOrItem.name)
+        ? idOrItem
+        : (items.find(i => String(i.id) === String(targetId)) || items.find(i => String(i.code) === String(targetId) || String(i.serial_code) === String(targetId)));
       if (!x) return;
 
       const modal = document.getElementById("photoLightboxModal");
@@ -2219,8 +3850,13 @@ function normalizeSpokenQuery(text) {
         codeEl.textContent = code;
         codeEl.classList.remove("hidden");
       }
-      if (titleEl) titleEl.textContent = x.name || "Product Photo";
-      if (metaEl) metaEl.textContent = `₹${rate}${x.spec ? " • " + x.spec : ""}${x.category ? " • " + x.category : ""}`;
+      if (titleEl) {
+        titleEl.textContent = x.name || "Product Photo";
+        titleEl.title = x.name || "";
+      }
+      if (metaEl) {
+        metaEl.textContent = `₹${rate}`;
+      }
 
       const specs = typeof deriveProductSpecs === "function" ? deriveProductSpecs(x) : {};
       const hasSpecs = typeof hasAnyProductSpecs === "function" ? hasAnyProductSpecs(x) : false;
@@ -2301,27 +3937,27 @@ function normalizeSpokenQuery(text) {
       renderLightboxSlide(startIdx);
 
       modal.classList.remove("hidden");
+      modal.style.display = "flex";
+      modal.style.zIndex = "60";
     }
 
     function closePhotoLightbox() {
       const modal = document.getElementById("photoLightboxModal");
       const imgEl = document.getElementById("lightboxImg");
-      if (modal) modal.classList.add("hidden");
+      const lastSlideOverlay = document.getElementById("lightboxLastSlideOverlay");
+      if (modal) {
+        modal.classList.add("hidden");
+        modal.style.display = "none";
+      }
       if (imgEl) {
         imgEl.onerror = null;
         imgEl.src = "";
       }
-      resetLightboxZoom();
+      if (lastSlideOverlay) {
+        lastSlideOverlay.classList.add("hidden");
+      }
+      resetLightboxZoom(false);
       activeLightboxProductId = null;
-
-      // Resume 4-second auto-reset for any homepage cards currently on slide > 0
-      try {
-        Object.keys(cardSlideMap).forEach(k => {
-          if ((cardSlideMap[k] || 0) > 0) {
-            scheduleCardAutoReset(k, cardSlideMap[k]);
-          }
-        });
-      } catch (err) {}
     }
 
     function openProductDetailsModal(id) {
@@ -2341,6 +3977,11 @@ function normalizeSpokenQuery(text) {
     const cardTouchStartY = {};
     const cardTouchMovedDist = {};
     const cardTouchActive = {};
+    const cardTapStartX = {};
+    const cardTapStartY = {};
+    const cardTapStartTime = {};
+    const cardTapMoved = {};
+    const cardTapLastOpenedAt = {};
     let cardScrollLastMovedAt = 0;
 
     function isLightboxActive() {
@@ -2378,70 +4019,15 @@ function normalizeSpokenQuery(text) {
         ? targetSlide
         : (el && el.clientWidth ? Math.round(el.scrollLeft / el.clientWidth) : (cardSlideMap[sid] || 0));
 
-      if (activeSlide <= 0) return;
-      cardSlideMap[sid] = activeSlide;
-
-      cardAutoResetTimers[sid] = setTimeout(() => {
-        delete cardAutoResetTimers[sid];
-        if (isLightboxActive()) {
-          scheduleCardAutoReset(sid, cardSlideMap[sid] || 1);
-          return;
-        }
-        startCardReverseSteps(sid);
-      }, 4000);
+      if (typeof activeSlide === "number") {
+        cardSlideMap[sid] = activeSlide;
+      }
+      // Keep selected slide fixed where user stopped it - no auto-reset timer
     }
 
     function startCardReverseSteps(sid) {
-      if (cardStepIntervals[sid]) {
-        clearInterval(cardStepIntervals[sid]);
-        delete cardStepIntervals[sid];
-      }
-
-      const el = document.getElementById(`cardScroll_${sid}`);
-      if (!el || !el.clientWidth) return;
-      let curIndex = typeof cardSlideMap[sid] === "number" ? cardSlideMap[sid] : Math.round(el.scrollLeft / el.clientWidth);
-      if (curIndex <= 0) {
-        clearCardAutoReset(sid);
-        return;
-      }
-
-      // First step backward immediately
-      curIndex--;
-      cardSlideMap[sid] = curIndex;
-      el.scrollTo({ left: curIndex * el.clientWidth, behavior: "smooth" });
-      updateCardSliderIndicators(sid, curIndex);
-
-      if (curIndex <= 0) {
-        clearCardAutoReset(sid);
-        return;
-      }
-
-      // Step-by-step interval (600ms per step) until activeSlide === 0
-      cardStepIntervals[sid] = setInterval(() => {
-        if (isLightboxActive()) {
-          clearCardAutoReset(sid);
-          scheduleCardAutoReset(sid, cardSlideMap[sid] || 1);
-          return;
-        }
-        const container = document.getElementById(`cardScroll_${sid}`);
-        if (!container || !container.clientWidth) {
-          clearCardAutoReset(sid);
-          return;
-        }
-        let idx = typeof cardSlideMap[sid] === "number" ? cardSlideMap[sid] : Math.round(container.scrollLeft / container.clientWidth);
-        if (idx <= 0) {
-          clearCardAutoReset(sid);
-          return;
-        }
-        const prevIndex = idx - 1;
-        cardSlideMap[sid] = prevIndex;
-        container.scrollTo({ left: prevIndex * container.clientWidth, behavior: "smooth" });
-        updateCardSliderIndicators(sid, prevIndex);
-
-        if (prevIndex <= 0) {
-          clearCardAutoReset(sid);
-        }
-      }, 600);
+      clearCardAutoReset(sid);
+      // Keep selected slide fixed - no reverse steps
     }
 
     function updateCardSliderIndicators(sid, activeIdx) {
@@ -2455,7 +4041,7 @@ function normalizeSpokenQuery(text) {
 
       const badgeEl = document.getElementById(`cardBadge_${sid}`);
       if (badgeEl) {
-        badgeEl.textContent = `📷 ${idx + 1}/${total}`;
+        badgeEl.textContent = `${idx + 1}/${total}`;
       }
 
       const dotsEl = document.getElementById(`cardDots_${sid}`);
@@ -2501,10 +4087,6 @@ function normalizeSpokenQuery(text) {
       const activeSlide = Math.round(el.scrollLeft / el.clientWidth);
       cardSlideMap[sid] = activeSlide;
       updateCardSliderIndicators(sid, activeSlide);
-
-      if (activeSlide > 0) {
-        scheduleCardAutoReset(sid, activeSlide);
-      }
     }
 
     function handleCardScroll(sid, event) {
@@ -2530,9 +4112,6 @@ function normalizeSpokenQuery(text) {
         const currentActive = Math.round(el.scrollLeft / el.clientWidth);
         cardSlideMap[sid] = currentActive;
         updateCardSliderIndicators(sid, currentActive);
-        if (currentActive > 0 && !cardAutoResetTimers[sid] && !cardStepIntervals[sid] && !cardTouchActive[sid]) {
-          scheduleCardAutoReset(sid, currentActive);
-        }
       }, 180);
     }
 
@@ -2541,7 +4120,6 @@ function normalizeSpokenQuery(text) {
         event.stopPropagation();
         event.preventDefault();
       }
-      // Any arrow click immediately clears running timer
       clearCardAutoReset(sid);
       const el = document.getElementById(`cardScroll_${sid}`);
       if (!el || !el.clientWidth) return;
@@ -2558,10 +4136,6 @@ function normalizeSpokenQuery(text) {
       cardSlideMap[sid] = next;
       el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
       updateCardSliderIndicators(sid, next);
-
-      if (next > 0) {
-        scheduleCardAutoReset(sid, next);
-      }
     }
 
     function scrollCardToSlide(sid, targetIdx, event) {
@@ -2577,24 +4151,109 @@ function normalizeSpokenQuery(text) {
       cardSlideMap[sid] = next;
       el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
       updateCardSliderIndicators(sid, next);
+    }
 
-      if (next > 0) {
-        scheduleCardAutoReset(sid, next);
+    function handleCardSlideTouchStart(sid, pIdx, event) {
+      if (event.touches && event.touches[0]) {
+        cardTapStartX[sid] = event.touches[0].clientX;
+        cardTapStartY[sid] = event.touches[0].clientY;
+        cardTapStartTime[sid] = Date.now();
+        cardTapMoved[sid] = false;
+      }
+    }
+
+    function handleCardSlideTouchMove(sid, event) {
+      if (event.touches && event.touches[0] && typeof cardTapStartX[sid] === "number") {
+        const diffX = Math.abs(event.touches[0].clientX - cardTapStartX[sid]);
+        const diffY = Math.abs(event.touches[0].clientY - cardTapStartY[sid]);
+        if (diffX >= 10 || diffY >= 10) {
+          cardTapMoved[sid] = true;
+        }
+      }
+    }
+
+    function handleCardSlideTouchEnd(sid, pIdx, event) {
+      const touch = event.changedTouches ? event.changedTouches[0] : null;
+      let diffX = 0;
+      let diffY = 0;
+      if (touch && typeof cardTapStartX[sid] === "number") {
+        diffX = Math.abs(touch.clientX - cardTapStartX[sid]);
+        diffY = Math.abs(touch.clientY - cardTapStartY[sid]);
+      }
+      const elapsed = Date.now() - (cardTapStartTime[sid] || 0);
+
+      // Clean tap detector: movement < 10px in X and Y and within 500ms
+      const moved = cardTapMoved[sid] || diffX >= 10 || diffY >= 10;
+      const isTap = !moved && elapsed < 500;
+
+      // Always reset touch tracking
+      cardTapStartX[sid] = null;
+      cardTapStartY[sid] = null;
+      cardTapStartTime[sid] = 0;
+      cardTapMoved[sid] = false;
+
+      if (isTap) {
+        if (event) {
+          event.stopPropagation();
+          if (event.cancelable) event.preventDefault();
+        }
+        cardTapLastOpenedAt[sid] = Date.now();
+        clearCardAutoReset(sid);
+
+        const el = document.getElementById(`cardScroll_${sid}`);
+        const activeSlide = typeof cardSlideMap[sid] === "number"
+          ? cardSlideMap[sid]
+          : (el && el.clientWidth ? Math.round(el.scrollLeft / el.clientWidth) : (typeof pIdx === "number" ? pIdx : 0));
+
+        openPartPhotoLightbox(sid, activeSlide);
       }
     }
 
     function handleCardSlideClick(sid, pIdx, event) {
       if (event) {
-        event.preventDefault();
         event.stopPropagation();
       }
-      const moved = cardTouchMovedDist[sid] || 0;
-      if (moved > 10 || (Date.now() - cardScrollLastMovedAt < 250)) {
+      // If already opened by touch in the last 400ms, skip duplicate synthetic click
+      if (Date.now() - (cardTapLastOpenedAt[sid] || 0) < 400) {
         return;
       }
+
+      cardTapLastOpenedAt[sid] = Date.now();
       clearCardAutoReset(sid);
-      openPartPhotoLightbox(sid, pIdx);
+
+      const el = document.getElementById(`cardScroll_${sid}`);
+      const activeSlide = typeof cardSlideMap[sid] === "number"
+        ? cardSlideMap[sid]
+        : (el && el.clientWidth ? Math.round(el.scrollLeft / el.clientWidth) : (typeof pIdx === "number" ? pIdx : 0));
+
+      openPartPhotoLightbox(sid, activeSlide);
     }
+
+    // Aliases and global modal openers
+    function setZoomProduct(productOrId) {
+      const id = (typeof productOrId === "object" && productOrId !== null) ? (productOrId.id || productOrId.code) : productOrId;
+      openPartPhotoLightbox(id, 0);
+    }
+    function setZoomSlideIndex(slideIndex) {
+      if (typeof renderLightboxSlide === "function") {
+        renderLightboxSlide(slideIndex);
+      }
+    }
+    function openLightbox(id, slideIdx = 0) {
+      openPartPhotoLightbox(id, slideIdx);
+    }
+    function openZoomViewer(id, slideIdx = 0) {
+      openPartPhotoLightbox(id, slideIdx);
+    }
+    window.setZoomProduct = setZoomProduct;
+    window.setZoomSlideIndex = setZoomSlideIndex;
+    window.openLightbox = openLightbox;
+    window.openZoomViewer = openZoomViewer;
+    window.openPartPhotoLightbox = openPartPhotoLightbox;
+    window.handleCardSlideClick = handleCardSlideClick;
+    window.handleCardSlideTouchStart = handleCardSlideTouchStart;
+    window.handleCardSlideTouchMove = handleCardSlideTouchMove;
+    window.handleCardSlideTouchEnd = handleCardSlideTouchEnd;
 
     // Aliases for compatibility
     function slideCardPhoto(sid, dir, e) {
@@ -3039,14 +4698,21 @@ function tokenize(str) {
       const orderedCats = getOrderedCategories(list);
       const cats = ["All Items", ...orderedCats];
       if (!cats.includes(activeCat)) activeCat = "All Items";
-      bar.innerHTML = cats.map(c => `
-        <button type="button" data-cat="${escapeHtml(c)}" onclick="selectCategory(this.dataset.cat)" class="px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap ${activeCat===c?'bg-red-600 text-white':'bg-gray-100 text-gray-700'}">${escapeHtml(c)}</button>
-      `).join("");
+      bar.innerHTML = cats.map(c => {
+        const isAll = c === "All Items";
+        const gridIcon = isAll ? `<svg class="w-3.5 h-3.5 inline-block mr-1.5 -mt-0.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>` : "";
+        return `
+        <button type="button" data-cat="${escapeHtml(c)}" onclick="selectCategory(this.dataset.cat)" class="px-3.5 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer inline-flex items-center ${activeCat===c ? 'bg-[#dc2626] text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-800 hover:bg-slate-50'}">${gridIcon}<span>${escapeHtml(c)}</span></button>
+      `;
+      }).join("");
     }
 
     function selectCategory(cat) {
       activeCat = String(cat || "All Items");
-      if (activeCat !== "All Items") {
+      if (activeCat === "All Items") {
+        activeBrand = null;
+        renderBrandStrip();
+      } else {
         visualMatchedIds = null;
         renderVisualSearchBanner();
       }
@@ -3089,8 +4755,18 @@ function tokenize(str) {
 
     function setView(v) {
       view = v;
-      document.getElementById("btnCards").className = v === "cards" ? "px-2.5 py-1 rounded-md font-bold bg-white shadow-sm" : "px-2.5 py-1 rounded-md font-semibold text-gray-600";
-      document.getElementById("btnList").className = v === "list" ? "px-2.5 py-1 rounded-md font-bold bg-white shadow-sm" : "px-2.5 py-1 rounded-md font-semibold text-gray-600";
+      document.getElementById("btnCards").className = v === "cards" ? "px-2.5 py-1 rounded-md font-bold bg-[#051329] text-white shadow-xs" : "px-2.5 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900";
+      document.getElementById("btnList").className = v === "list" ? "px-2.5 py-1 rounded-md font-bold bg-[#051329] text-white shadow-xs" : "px-2.5 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900";
+      const pdfBtn = document.getElementById("downloadRateListPdfBtn");
+      if (pdfBtn) {
+        if (v === "list") {
+          pdfBtn.classList.remove("hidden");
+          pdfBtn.classList.add("inline-flex");
+        } else {
+          pdfBtn.classList.add("hidden");
+          pdfBtn.classList.remove("inline-flex");
+        }
+      }
       renderCatalog();
     }
 
@@ -3110,7 +4786,91 @@ function tokenize(str) {
     }
 
     function renderAll() {
-      document.getElementById("adminBar").classList.toggle("hidden", !isAdmin);
+      const adminBarEl = document.getElementById("adminBar");
+      if (adminBarEl) adminBarEl.classList.toggle("hidden", !isAdmin);
+
+      const customerHeaderActions = document.getElementById("customerHeaderActions");
+      const adminHeaderActions = document.getElementById("adminHeaderActions");
+      const adminPeriodBar = document.getElementById("adminPeriodBar");
+      const adminBottomNav = document.getElementById("adminBottomNav");
+      const customerFooter = document.getElementById("customerFooter");
+      const mainHeader = document.getElementById("mainHeader") || document.querySelector("header");
+      const storeHeaderStrip = document.getElementById("storeHeaderStrip");
+      const headerBrandBar = document.getElementById("headerBrandBar");
+      const mainContainer = document.getElementById("mainContainer") || document.querySelector("main");
+      const adminWorkspaceWrap = document.getElementById("adminWorkspaceWrap");
+
+      const headerTaglineStrip = document.getElementById("headerTaglineStrip");
+
+      // Full-height dark-navy wrapping when Admin Mode is active
+      if (isAdmin) {
+        document.body.classList.remove("bg-[#f4f7fb]", "text-slate-900", "bg-gray-100", "text-gray-900");
+        document.body.classList.add("bg-[#0b1120]", "text-white", "min-h-screen");
+
+        if (mainHeader) {
+          mainHeader.classList.remove("bg-white", "shadow-sm", "bg-[#111827]", "bg-[#051329]");
+          mainHeader.classList.add("bg-[#0b1120]", "border-b", "border-slate-800/80");
+        }
+        if (storeHeaderStrip) storeHeaderStrip.classList.add("hidden");
+        if (headerBrandBar) {
+          headerBrandBar.classList.remove("bg-[#111827]", "bg-[#051329]");
+          headerBrandBar.classList.add("bg-[#0b1120]");
+        }
+        if (headerTaglineStrip) headerTaglineStrip.classList.add("hidden");
+        if (mainContainer) {
+          mainContainer.classList.remove("pb-[74px]");
+          mainContainer.classList.add("bg-[#0b1120]", "text-white", "min-h-screen", "pb-24");
+        }
+        if (adminWorkspaceWrap) {
+          adminWorkspaceWrap.classList.remove("hidden");
+        }
+      } else {
+        document.body.classList.add("bg-[#eaf1fb]", "text-slate-900");
+        document.body.classList.remove("bg-[#0b1120]", "text-white", "min-h-screen", "bg-gray-100", "text-gray-900", "bg-[#f4f7fb]", "bg-[#eef3f9]");
+
+        if (mainHeader) {
+          mainHeader.classList.remove("bg-[#0b1120]", "border-b", "border-slate-800/80", "bg-white", "shadow-sm", "bg-[#111827]");
+          mainHeader.classList.add("sticky", "top-0", "z-50", "bg-[#051329]");
+        }
+        if (storeHeaderStrip) storeHeaderStrip.classList.add("hidden");
+        if (headerBrandBar) {
+          headerBrandBar.classList.add("bg-[#051329]");
+          headerBrandBar.classList.remove("bg-[#0b1120]", "bg-[#111827]");
+        }
+        if (headerTaglineStrip) headerTaglineStrip.classList.remove("hidden");
+        if (mainContainer) {
+          mainContainer.classList.remove("bg-[#0b1120]", "text-white", "min-h-screen", "pb-24");
+          mainContainer.classList.add("pb-[74px]");
+        }
+        if (adminWorkspaceWrap) {
+          adminWorkspaceWrap.classList.add("hidden");
+        }
+      }
+
+      if (customerHeaderActions) customerHeaderActions.classList.toggle("hidden", isAdmin);
+      if (adminHeaderActions) adminHeaderActions.classList.toggle("hidden", !isAdmin);
+      if (adminPeriodBar) adminPeriodBar.classList.toggle("hidden", !isAdmin);
+      if (adminBottomNav) adminBottomNav.classList.toggle("hidden", !isAdmin);
+      if (customerFooter) customerFooter.classList.toggle("hidden", isAdmin);
+
+      const customerBottomNav = document.getElementById("customerBottomNav");
+      if (customerBottomNav) customerBottomNav.classList.toggle("hidden", isAdmin);
+      const brandStrip = document.getElementById("brandStrip");
+      if (brandStrip) brandStrip.classList.toggle("hidden", isAdmin);
+      const popRow = document.getElementById("popularHeaderRow");
+      if (popRow) popRow.classList.toggle("hidden", isAdmin);
+
+      if (typeof adminPeriod !== "undefined") {
+        const btnToday = document.getElementById("periodBtn_today");
+        const btn7d = document.getElementById("periodBtn_7d");
+        const btn30d = document.getElementById("periodBtn_30d");
+        const activePeriodCls = "px-2 py-1 rounded-md bg-amber-400 text-gray-950 font-black shadow transition-all cursor-pointer";
+        const inactivePeriodCls = "px-2 py-1 rounded-md text-gray-400 hover:text-white transition-all cursor-pointer";
+        if (btnToday) btnToday.className = (adminPeriod === "today") ? activePeriodCls : inactivePeriodCls;
+        if (btn7d) btn7d.className = (adminPeriod === "7d") ? activePeriodCls : inactivePeriodCls;
+        if (btn30d) btn30d.className = (adminPeriod === "30d") ? activePeriodCls : inactivePeriodCls;
+      }
+
       const previewBadge = document.getElementById("previewSandboxBadge");
       if (previewBadge) {
         previewBadge.classList.toggle("hidden", !isAdmin || !(typeof isPreviewEnvironment === "function" && isPreviewEnvironment()));
@@ -3126,55 +4886,126 @@ function tokenize(str) {
       }
       updateCartBar();
 
-      const showCrm = isAdmin && adminTab === "customers";
-      const prodBtn = document.getElementById("adminTabProductsBtn");
-      const ordBtn = document.getElementById("adminTabOrdersBtn");
-      if (prodBtn && ordBtn) {
-        prodBtn.className = !showCrm
-          ? "bg-white text-gray-900 text-[11px] font-extrabold px-2.5 py-1 rounded-lg"
-          : "bg-white/10 text-gray-200 text-[11px] font-bold px-2.5 py-1 rounded-lg";
-        ordBtn.className = showCrm
-          ? "bg-white text-gray-900 text-[11px] font-extrabold px-2.5 py-1 rounded-lg"
-          : "bg-white/10 text-gray-200 text-[11px] font-bold px-2.5 py-1 rounded-lg";
-      }
-
-      const searchInput = document.getElementById("searchInput");
-      if (searchInput) {
-        searchInput.placeholder = showCrm
-          ? "Search customer name, mobile, shop, order..."
-          : "Search part, bike model...";
-      }
-      const lensBtn = document.getElementById("lensBtn");
-      if (lensBtn) lensBtn.classList.toggle("hidden", showCrm);
-
-      document.getElementById("categoryBar").classList.toggle("hidden", showCrm);
-      document.getElementById("catalogToolbar").classList.toggle("hidden", showCrm);
-      document.getElementById("catalogBox").classList.toggle("hidden", showCrm);
-      document.getElementById("adminCrmBox").classList.toggle("hidden", !showCrm);
-      renderVisualSearchBanner();
-
+      const searchWrap = document.getElementById("searchWrap");
+      const categoryBar = document.getElementById("categoryBar");
+      const catalogToolbar = document.getElementById("catalogToolbar");
+      const catalogBox = document.getElementById("catalogBox");
+      const homeAdContainer = document.getElementById("homeAdCarouselContainer");
+      const visualBanner = document.getElementById("visualSearchBanner");
       const catStrip = document.getElementById("adminCatOrderStrip");
-      const catToggleBtn = document.getElementById("catOrderToggleBtn");
-      if (catToggleBtn) {
-        catToggleBtn.classList.toggle("hidden", showCrm);
-        catToggleBtn.className = !catOrderStripCollapsed
-          ? "bg-amber-500 text-gray-900 text-[11px] font-extrabold px-2.5 py-1 rounded-lg"
-          : "bg-white/15 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg";
-      }
-      if (catStrip) {
-        catStrip.classList.toggle("hidden", !isAdmin || showCrm || catOrderStripCollapsed);
-      }
+      const cartBar = document.getElementById("cartBar");
 
-      if (showCrm) {
-        renderCrmView();
+      const dashboardBox = document.getElementById("adminDashboardBox") || document.getElementById("adminOverviewBox");
+      const productsBox = document.getElementById("adminProductsBox");
+      const adsBox = document.getElementById("adminAdsBox");
+      const crmBox = document.getElementById("adminCrmBox");
+      const settingsBox = document.getElementById("adminSettingsBox") || document.getElementById("adminCategoriesBox");
+
+      if (isAdmin) {
+        // Hide ALL customer storefront elements when in Admin Mode
+        if (searchWrap) searchWrap.classList.add("hidden");
+        if (categoryBar) categoryBar.classList.add("hidden");
+        if (catalogToolbar) catalogToolbar.classList.add("hidden");
+        if (catalogBox) catalogBox.classList.add("hidden");
+        if (homeAdContainer) {
+          homeAdContainer.classList.add("hidden");
+          homeAdContainer.innerHTML = "";
+        }
+        if (typeof adCarouselTimer !== "undefined" && adCarouselTimer) {
+          clearTimeout(adCarouselTimer);
+          adCarouselTimer = null;
+        }
+        if (visualBanner) visualBanner.classList.add("hidden");
+        if (catStrip) catStrip.classList.add("hidden");
+        if (cartBar) cartBar.classList.add("hidden");
+
+        // Highlight the active 5-tab Bottom Navigation buttons
+        const bottomNavTabs = [
+          { id: "bNav_dashboard", key: "dashboard", alt: "overview" },
+          { id: "bNav_products", key: "products" },
+          { id: "bNav_orders", key: "orders", alt: "customers" },
+          { id: "bNav_ads", key: "ads", alt: "banners" },
+          { id: "bNav_settings", key: "settings", alt: "categories" }
+        ];
+        const activeNavCls = "flex flex-col items-center justify-center gap-0.5 py-1 text-amber-400 font-extrabold cursor-pointer transition-colors";
+        const inactiveNavCls = "flex flex-col items-center justify-center gap-0.5 py-1 text-gray-400 hover:text-white font-bold cursor-pointer transition-colors";
+
+        bottomNavTabs.forEach(t => {
+          const btn = document.getElementById(t.id);
+          if (btn) {
+            const isActive = adminTab === t.key || (t.alt && adminTab === t.alt);
+            btn.className = isActive ? activeNavCls : inactiveNavCls;
+          }
+        });
+
+        // Toggle visibility of the 5 Admin Boxes
+        const isDashboard = adminTab === "dashboard" || adminTab === "overview";
+        const isProducts = adminTab === "products";
+        const isAds = adminTab === "ads" || adminTab === "banners";
+        const isOrders = adminTab === "orders" || adminTab === "customers";
+        const isSettings = adminTab === "settings" || adminTab === "categories";
+
+        if (dashboardBox) dashboardBox.classList.toggle("hidden", !isDashboard);
+        if (productsBox) productsBox.classList.toggle("hidden", !isProducts);
+        if (adsBox) adsBox.classList.toggle("hidden", !isAds);
+        if (crmBox) crmBox.classList.toggle("hidden", !isOrders);
+        if (settingsBox) settingsBox.classList.toggle("hidden", !isSettings);
+
+        // Render the selected tab's content
+        if (isDashboard) {
+          if (typeof renderAdminDashboard === "function") renderAdminDashboard();
+          else if (typeof renderAdminOverview === "function") renderAdminOverview();
+          return;
+        }
+        if (isProducts) {
+          if (typeof renderAdminProducts === "function") renderAdminProducts();
+          return;
+        }
+        if (isAds) {
+          if (typeof renderAdminAdsManager === "function") renderAdminAdsManager();
+          if (typeof fetchStoreAdsFromSupabase === "function") fetchStoreAdsFromSupabase(true);
+          return;
+        }
+        if (isOrders) {
+          if (typeof renderCrmView === "function") renderCrmView();
+          return;
+        }
+        if (isSettings) {
+          if (typeof renderAdminSettings === "function") renderAdminSettings();
+          else if (typeof renderAdminCategories === "function") renderAdminCategories();
+          return;
+        }
         return;
       }
 
-      renderCategoryPills();
+      // Customer Storefront Mode: Ensure all admin panels are hidden
+      if (adminWorkspaceWrap) adminWorkspaceWrap.classList.add("hidden");
+      if (dashboardBox) dashboardBox.classList.add("hidden");
+      if (productsBox) productsBox.classList.add("hidden");
+      if (adsBox) adsBox.classList.add("hidden");
+      if (crmBox) crmBox.classList.add("hidden");
+      if (settingsBox) settingsBox.classList.add("hidden");
+      if (catStrip) catStrip.classList.add("hidden");
 
-      if (isAdmin && !catOrderStripCollapsed) {
-        renderAdminCategoryOrderStrip();
+      // Show Customer elements
+      if (searchWrap) searchWrap.classList.remove("hidden");
+      const searchInput = document.getElementById("searchInput");
+      if (searchInput) searchInput.placeholder = "Search part, bike model...";
+      const lensBtn = document.getElementById("lensBtn");
+      if (lensBtn) lensBtn.classList.remove("hidden");
+
+      if (categoryBar) categoryBar.classList.remove("hidden");
+      if (catalogToolbar) catalogToolbar.classList.remove("hidden");
+      if (catalogBox) catalogBox.classList.remove("hidden");
+
+      renderVisualSearchBanner();
+      if (homeAdContainer) homeAdContainer.classList.remove("hidden");
+      if (typeof renderHomeAdCarousel === "function") {
+        renderHomeAdCarousel();
       }
+
+      renderCategoryPills();
+      renderBrandStrip();
       renderCatalog();
 
       // Keep open Cart / Checkout modals synced with latest cloud prices & availability
@@ -3195,8 +5026,9 @@ function tokenize(str) {
         return `<div class="bg-white rounded-xl border overflow-hidden animate-pulse" aria-busy="true" aria-label="Loading products">
           <div class="divide-y">
             ${Array.from({ length: count }).map(() => `
-              <div class="p-3 flex items-center justify-between gap-3">
-                <div class="space-y-1.5 flex-1">
+              <div class="p-2.5 flex items-center justify-between gap-2.5">
+                <div class="w-11 h-11 shrink-0 rounded-lg bg-gray-200"></div>
+                <div class="space-y-1.5 flex-1 min-w-0">
                   <div class="h-3.5 bg-gray-200 rounded w-3/5"></div>
                   <div class="h-2.5 bg-gray-100 rounded w-2/5"></div>
                 </div>
@@ -3208,12 +5040,12 @@ function tokenize(str) {
         </div>`;
       }
       return Array.from({ length: count }).map(() => `
-        <div class="bg-white rounded-2xl p-3 border border-gray-200 animate-pulse" aria-busy="true" aria-label="Loading product">
+        <div class="bg-white rounded-2xl p-2.5 border border-gray-200 animate-pulse" aria-busy="true" aria-label="Loading product">
           <div class="flex justify-between items-center gap-1.5 mb-2">
             <div class="h-4 w-10 bg-gray-200 rounded"></div>
             <div class="h-3 w-20 bg-gray-100 rounded"></div>
           </div>
-          <div class="w-full max-w-[400px] mx-auto aspect-square bg-gradient-to-br from-gray-100 via-gray-200/70 to-gray-100 rounded-xl mb-2.5 border border-gray-100"></div>
+          <div class="w-full aspect-square mx-auto bg-gradient-to-br from-gray-100 via-gray-200/70 to-gray-100 rounded-xl mb-2 border border-gray-100"></div>
           <div class="h-4 bg-gray-200 rounded w-3/4 mb-1.5"></div>
           <div class="h-4 bg-gray-100 rounded w-2/5"></div>
           <div class="mt-2.5 pt-2 border-t border-gray-100 flex justify-between items-center">
@@ -3225,6 +5057,69 @@ function tokenize(str) {
           </div>
         </div>
       `).join("");
+    }
+
+    function loadWishlistStorage() {
+      try {
+        const raw = localStorage.getItem("gbs_wishlist");
+        return raw ? new Set(JSON.parse(raw)) : new Set();
+      } catch (e) {
+        return new Set();
+      }
+    }
+    const wishlist = loadWishlistStorage();
+
+    function toggleWishlist(sid, ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      const key = String(sid);
+      if (wishlist.has(key)) {
+        wishlist.delete(key);
+        showToast("Removed from Wishlist", 1400);
+      } else {
+        wishlist.add(key);
+        showToast("Added to Wishlist ❤️", 1400);
+      }
+      try {
+        localStorage.setItem("gbs_wishlist", JSON.stringify(Array.from(wishlist)));
+      } catch (e) {}
+      renderCatalog();
+    }
+
+    const cardSelectedQty = {};
+
+    function handleCardQtyChange(sid, delta, ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      const key = String(sid);
+      const inCart = cart[key] || 0;
+      if (inCart > 0) {
+        addCart(key, delta);
+      } else {
+        const prev = cardSelectedQty[key] || 1;
+        const next = Math.max(1, prev + delta);
+        cardSelectedQty[key] = next;
+        renderCatalog();
+      }
+    }
+
+    function handleCardAddToCart(sid, ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      const key = String(sid);
+      const inCart = cart[key] || 0;
+      if (inCart > 0) {
+        addCart(key, 1);
+      } else {
+        const toAdd = cardSelectedQty[key] || 1;
+        addCart(key, toAdd);
+      }
     }
 
     function renderCatalog() {
@@ -3256,10 +5151,68 @@ function tokenize(str) {
         }
       }
 
-      document.getElementById("countBadge").textContent = `${list.length} Items`;
+      if (activeBrand) {
+        if (activeBrand === "More") {
+          const publishedNames = (brandCategories || []).map(b => b.name.toLowerCase());
+          const topKws = ["hero", "honda", "bajaj", "tvs", "yamaha", "suzuki", "royal enfield", "bullet", "splendor", "pulsar", "activa", "apache", "jupiter", "shine", "unicorn", "platina", "classic 350", ...publishedNames];
+          const moreMatches = list.filter(i => {
+            const targetStr = `${i.name || ""} ${i.spec || ""} ${i.brand || ""} ${i.category || ""}`.toLowerCase();
+            return !topKws.some(kw => targetStr.includes(kw));
+          });
+          if (moreMatches.length > 0) {
+            list = moreMatches;
+          }
+        } else {
+          const kws = BRAND_KEYWORDS[activeBrand] || [activeBrand.toLowerCase()];
+          list = list.filter(i => {
+            const targetStr = `${i.name || ""} ${i.spec || ""} ${i.brand || ""} ${i.category || ""}`.toLowerCase();
+            return kws.some(kw => targetStr.includes(kw));
+          });
+        }
+      }
+
+      if (isOffersFilterActive && !query) {
+        list = list
+          .map(i => {
+            const rate = Math.max(0, Number(i.rate ?? i.price) || 0);
+            const hasCustomMrp = Boolean(Number(i.mrp) && Number(i.mrp) > rate);
+            const mrp = hasCustomMrp
+              ? Number(i.mrp)
+              : (Math.round((rate * 1.35) / 5) * 5 || Math.round(rate * 1.35));
+            const discountPercent = mrp > rate ? Math.round(((mrp - rate) / mrp) * 100) : 0;
+            const savings = Math.max(0, mrp - rate);
+            return { item: i, discountPercent, savings };
+          })
+          .filter(x => x.discountPercent > 0)
+          .sort((a, b) => (b.discountPercent - a.discountPercent) || (b.savings - a.savings))
+          .map(x => x.item);
+      }
+
+      currentFilteredCatalogItems = list;
+      document.getElementById("countBadge").textContent = isOffersFilterActive ? `${list.length} Offers` : `${list.length} Items`;
+
+      const pdfBtn = document.getElementById("downloadRateListPdfBtn");
+      if (pdfBtn) {
+        if (view === "list") {
+          pdfBtn.classList.remove("hidden");
+          pdfBtn.classList.add("inline-flex");
+        } else {
+          pdfBtn.classList.add("hidden");
+          pdfBtn.classList.remove("inline-flex");
+        }
+      }
 
       // CUSTOM FRIENDLY "PRODUCT NOT FOUND / ON-DEMAND" CARD
       if (!list.length) {
+        if (isOffersFilterActive) {
+          box.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center border-2 border-dashed border-red-300 space-y-2.5">
+            <div class="text-3xl">🏷️</div>
+            <h3 class="text-sm font-extrabold text-gray-900">Abhi Koi Active Discount Offer Nahi Hai</h3>
+            <p class="text-xs text-gray-600">Aap sabhi wholesale spare parts dekh sakte hain aur best rates par direct WhatsApp order kar sakte hain:</p>
+            <button type="button" onclick="clearOffersFilter()" class="inline-block bg-[#051329] text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow cursor-pointer">Sabhi Parts Dekhein →</button>
+          </div>`;
+          return;
+        }
         const askText = encodeURIComponent(`Hello GHUMO BIKE STORE, mujhe "${query || "spare part"}" chahiye. Kya ye stock me available hai?`);
         box.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center border-2 border-dashed border-amber-400 space-y-2.5">
           <div class="text-3xl">🛠️</div>
@@ -3283,15 +5236,30 @@ function tokenize(str) {
                 const qty = cart[String(i.id)] || 0;
                 const rate = Math.max(0, Number(i.rate ?? i.price) || 0);
                 const visBusy = busyPartOps.has(`vis:${i.id}`);
+                const photos = getProductDisplaySlides(i);
+                const rawImg = (photos && photos.length ? photos[0] : "") || sanitizeImageUrl(i.image_url || i.image || "");
+                const thumbUrl = rawImg || "https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=600&q=80";
+                const serial = escapeHtml(i.serial_code || i.code || (typeof formatSerialCode === "function" ? formatSerialCode(i.sort_order || 1) : ""));
+                const specText = escapeHtml(i.spec || "");
                 return `<tr>
-                  <td class="p-2.5"><div class="font-bold flex items-center gap-1.5 flex-wrap">${escapeHtml(i.name)} ${visualMatchedIds && visualMatchedIds.has(String(i.id)) ? `<span class="bg-emerald-100 text-emerald-800 text-[9px] font-extrabold px-1.5 py-0.5 rounded">Photo Match</span>` : ''}</div><div class="text-[10px] text-gray-500">${escapeHtml(i.serial_code || i.code)} • ${escapeHtml(i.spec)}</div></td>
-                  <td class="p-2.5 text-right font-extrabold text-red-600">₹${rate}</td>
-                  <td class="p-2.5 text-right whitespace-nowrap">
+                  <td class="p-2.5 align-middle">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <button type="button" data-id="${sid}" onclick="openPartPhotoLightbox(this.dataset.id)" title="Tap to zoom photo" aria-label="Zoom photo for ${escapeHtml(i.name)}" class="w-11 h-11 shrink-0 rounded-lg overflow-hidden flex items-center justify-center cursor-zoom-in active:scale-95 transition-transform p-0 bg-transparent border-0">
+                        <img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(i.name)}" onerror="handleImgError(this)" class="w-11 h-11 shrink-0 rounded-lg bg-white border border-slate-200/80 p-0.5 object-contain cursor-zoom-in" />
+                      </button>
+                      <div class="min-w-0 flex-1">
+                        <div class="font-bold flex items-center gap-1.5 flex-wrap leading-snug">${escapeHtml(i.name)} ${visualMatchedIds && visualMatchedIds.has(String(i.id)) ? `<span class="bg-emerald-100 text-emerald-800 text-[9px] font-extrabold px-1.5 py-0.5 rounded">Photo Match</span>` : ''}</div>
+                        <div class="text-[10px] text-gray-500 truncate mt-0.5">${serial}${specText ? (serial ? " • " : "") + specText : ""}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="p-2.5 text-right font-extrabold text-red-600 whitespace-nowrap align-middle">₹${rate}</td>
+                  <td class="p-2.5 text-right whitespace-nowrap align-middle">
                     ${isAdmin
                       ? `<button type="button" data-id="${sid}" onclick="openPartForm(this.dataset.id)" class="bg-gray-100 border text-[10px] font-bold px-2 py-1 rounded mr-1">Edit</button><button type="button" data-id="${sid}" ${visBusy ? "disabled" : ""} onclick="toggleVis(this.dataset.id)" class="text-[10px] font-bold px-2 py-1 rounded ${visBusy ? "opacity-50" : ""} ${i.visible!==false?'bg-emerald-100 text-emerald-800':'bg-red-100 text-red-700'}">${i.visible!==false?'SHOW':'HIDE'}</button>`
                       : (qty > 0
-                        ? `<div class="bg-gray-900 text-white rounded-lg px-2 py-1 text-[10px] font-bold inline-flex items-center gap-2"><button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,-1)" aria-label="Decrease quantity">−</button><span>${qty}</span><button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,1)" aria-label="Increase quantity">+</button></div>`
-                        : `<button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,1)" class="bg-gray-900 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg">+ Add to Cart</button>`)}
+                        ? `<div class="bg-[#051329] text-white rounded-full px-2.5 py-1 text-[10px] font-bold inline-flex items-center gap-2 shadow-xs"><button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,-1)" aria-label="Decrease quantity">−</button><span>${qty}</span><button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,1)" aria-label="Increase quantity">+</button></div>`
+                        : `<button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,1)" class="bg-[#051329] hover:bg-[#0a1e3f] text-white text-[10px] font-bold px-3 py-1 rounded-full shadow-xs cursor-pointer transition-colors">+ Add to Cart</button>`)}
                   </td>
                 </tr>`;
               }).join("")}
@@ -3318,137 +5286,427 @@ function tokenize(str) {
         const photos = getProductDisplaySlides(i);
         const hasMultiple = photos.length > 1;
         const primaryImg = photos[0] || imgUrl;
-        const activeIdx = hasMultiple ? Math.min((cardSlideMap[sid] || 0), photos.length - 1) : 0;
+        const activeIdx = hasMultiple ? Math.max(0, Math.min((cardSlideMap[sid] || 0), photos.length - 1)) : 0;
         if (hasMultiple) {
           cardSlideMap[sid] = activeIdx;
-          if (activeIdx > 0 && !cardAutoResetTimers[sid]) {
-            scheduleCardAutoReset(sid, activeIdx);
-          }
         }
         const specs = typeof deriveProductSpecs === "function" ? deriveProductSpecs(i) : {};
-        const hasSpecs = typeof hasAnyProductSpecs === "function" ? hasAnyProductSpecs(i) : false;
 
-        let photoSection = "";
-        if (hasMultiple) {
-          photoSection = `<div id="cardSliderWrap_${sid}" class="relative w-full max-w-[400px] mx-auto aspect-square bg-gray-50 rounded-xl overflow-hidden mb-2.5 border border-gray-100 no-select select-none">
+        const curQty = (cart[sid] || 0) > 0 ? (cart[sid] || 0) : (cardSelectedQty[sid] || 1);
+        const cardBorderClass = !vis ? 'border-red-400 bg-red-50/40' : 'border-slate-200';
+
+        const infoBike = specs.bikes || (i.spec && /splendor|deluxe|passion|shine|unicorn|pulsar|apache|platina/i.test(i.spec) ? i.spec : "") || i.category || "All Compatible Bikes";
+        const infoMaterial = specs.material || (i.spec && !/splendor|deluxe|passion|shine|unicorn|pulsar|apache|platina/i.test(i.spec) ? i.spec : "") || "OEM Standard";
+        const infoWarranty = specs.warranty || "100% Genuine";
+
+        const photoContent = hasMultiple ? `
+          <div id="cardSliderWrap_${sid}" class="w-full h-full relative rounded-xl overflow-hidden no-select select-none">
             <div id="cardScroll_${sid}" 
                  onscroll="handleCardScroll('${sid}', event)" 
                  ontouchstart="handleCardScrollTouchStart('${sid}', event)" 
                  ontouchmove="handleCardScrollTouchMove('${sid}', event)" 
                  ontouchend="handleCardScrollTouchEnd('${sid}', event)" 
-                 class="w-full h-full flex overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar" 
+                 class="w-full h-full flex overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar rounded-xl overflow-hidden" 
                  style="-webkit-overflow-scrolling: touch; scrollbar-width: none; -ms-overflow-style: none; touch-action: pan-y pan-x;">
               ${photos.map((photoUrl, pIdx) => {
-                const isFinal = hasSpecs && (pIdx === photos.length - 1);
+                const isFinal = (pIdx === photos.length - 1);
                 return `
-                <div class="relative w-full h-full shrink-0 snap-center snap-always flex items-center justify-center">
-                  <button type="button" data-id="${sid}" onclick="handleCardSlideClick('${sid}', ${pIdx}, event)" oncontextmenu="return false;" aria-label="Zoom part photo ${pIdx + 1}" class="w-full h-full block cursor-zoom-in active:opacity-95 transition-opacity" style="-webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: pan-y pan-x;">
-                    <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(i.name)} photo ${pIdx + 1}" draggable="false" oncontextmenu="return false;" class="w-full h-full object-cover pointer-events-none select-none" onerror="handleImgError(this)" />
+                <div class="relative w-full h-full shrink-0 snap-center snap-always flex items-center justify-center rounded-xl overflow-hidden cursor-zoom-in"
+                     data-id="${sid}"
+                     onclick="handleCardSlideClick('${sid}', ${pIdx}, event)"
+                     ontouchstart="handleCardSlideTouchStart('${sid}', ${pIdx}, event)"
+                     ontouchmove="handleCardSlideTouchMove('${sid}', event)"
+                     ontouchend="handleCardSlideTouchEnd('${sid}', ${pIdx}, event)">
+                  <button type="button" data-id="${sid}" oncontextmenu="return false;" aria-label="Zoom part photo ${pIdx + 1}" class="w-full h-full block cursor-zoom-in active:opacity-95 transition-opacity pointer-events-none select-none" style="-webkit-touch-callout: none; -webkit-user-select: none; user-select: none;">
+                    <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(i.name)} photo ${pIdx + 1}" draggable="false" oncontextmenu="return false;" class="w-full h-full object-contain pt-5 pb-2 cursor-zoom-in pointer-events-none select-none" onerror="handleImgError(this)" />
                   </button>
                   ${isFinal ? `
-                  <div id="cardOverlay_${sid}" class="absolute inset-y-0 left-0 w-[55%] bg-gradient-to-r from-black/85 via-black/50 to-transparent p-3 sm:p-3.5 flex flex-col justify-center text-white z-10 pointer-events-none select-none transition-all duration-200">
-                    <div class="space-y-2.5 leading-tight">
-                      ${specs.bikes ? `
-                      <div>
-                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Compatible Bike</div>
-                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.bikes)}</div>
+                  <div id="cardOverlay_${sid}" class="absolute inset-0 w-full h-full rounded-xl overflow-hidden pointer-events-none select-none z-10 transition-all duration-200" style="pointer-events: none;">
+                    <!-- Pure smooth horizontal dark-black vignette gradient (NO blur) -->
+                    <div class="absolute inset-0 w-full h-full bg-[linear-gradient(to_right,rgba(0,0,0,0.88)_0%,rgba(0,0,0,0.52)_48%,rgba(0,0,0,0)_88%)] pointer-events-none select-none" style="background: linear-gradient(to right, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.52) 48%, rgba(0,0,0,0) 88%); pointer-events: none;"></div>
+                    <!-- Crisp Floating Specs Text on the Left (Exact 91843.jpg Typography) -->
+                    <div class="relative h-full px-3 py-2.5 flex flex-col justify-center gap-1.5 max-w-[70%] pointer-events-none select-none" style="pointer-events: none;">
+                      <div class="pointer-events-none select-none">
+                        <div class="text-[9px] text-slate-300 font-medium leading-tight pointer-events-none select-none">Bike</div>
+                        <div class="text-[10.5px] text-white font-bold leading-snug truncate pointer-events-none select-none">${escapeHtml(infoBike)}</div>
                       </div>
-                      ` : ''}
-                      ${specs.material ? `
-                      <div>
-                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Material &amp; Grade</div>
-                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.material)}</div>
+                      <div class="pointer-events-none select-none">
+                        <div class="text-[9px] text-slate-300 font-medium leading-tight pointer-events-none select-none">Material</div>
+                        <div class="text-[10.5px] text-white font-bold leading-snug truncate pointer-events-none select-none">${escapeHtml(infoMaterial)}</div>
                       </div>
-                      ` : ''}
+                      <div class="pointer-events-none select-none">
+                        <div class="text-[9px] text-slate-300 font-medium leading-tight pointer-events-none select-none">Warranty</div>
+                        <div class="text-[10.5px] text-white font-bold leading-snug truncate pointer-events-none select-none">${escapeHtml(infoWarranty)}</div>
+                      </div>
                       ${specs.colour ? `
-                      <div>
-                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Colour &amp; Finish</div>
-                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.colour)}</div>
-                      </div>
-                      ` : ''}
-                      ${specs.warranty ? `
-                      <div>
-                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Warranty</div>
-                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.warranty)}</div>
-                      </div>
-                      ` : ''}
-                      ${specs.categorySpec ? `
-                      <div>
-                        <div class="text-[11px] font-normal text-gray-300 leading-tight">Category</div>
-                        <div class="text-[13px] font-semibold text-white leading-snug mt-0.5">${escapeHtml(specs.categorySpec)}</div>
-                      </div>
-                      ` : ''}
+                      <div class="pointer-events-none select-none">
+                        <div class="text-[9px] text-slate-300 font-medium leading-tight pointer-events-none select-none">Colour</div>
+                        <div class="text-[10.5px] text-white font-bold leading-snug truncate pointer-events-none select-none">${escapeHtml(specs.colour)}</div>
+                      </div>` : ''}
                     </div>
                   </div>
                   ` : ''}
                 </div>`;
               }).join("")}
             </div>
-            <div class="absolute top-2 right-2 bg-black/65 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow pointer-events-none flex items-center gap-1 z-10">
-              <span id="cardBadge_${sid}">📷 1/${photos.length}</span>
+            <div class="absolute top-2 right-2 z-10 bg-white/95 text-[#051329] border border-slate-200/80 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-2xs pointer-events-none select-none">
+              <span id="cardBadge_${sid}" class="pointer-events-none select-none">${activeIdx + 1}/${photos.length}</span>
             </div>
-            <button type="button" onclick="scrollCardPhoto('${sid}', -1, event)" aria-label="Previous photo" class="absolute left-1 top-1/2 -translate-y-1/2 w-7 h-10 flex items-center justify-center text-white/95 hover:text-white active:scale-90 transition z-10 select-none">
-              <svg class="w-5 h-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
-              </svg>
+            <button type="button" onclick="event.stopPropagation(); event.preventDefault(); scrollCardPhoto('${sid}', -1, event);" aria-label="Previous photo" class="pointer-events-auto absolute left-0.5 top-1/2 -translate-y-1/2 w-5 h-8 flex items-center justify-center text-white/95 hover:text-white active:scale-90 transition z-20 select-none cursor-pointer">
+              <svg class="w-4 h-4 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
             </button>
-            <button type="button" onclick="scrollCardPhoto('${sid}', 1, event)" aria-label="Next photo" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-10 flex items-center justify-center text-white/95 hover:text-white active:scale-90 transition z-10 select-none">
-              <svg class="w-5 h-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
+            <button type="button" onclick="event.stopPropagation(); event.preventDefault(); scrollCardPhoto('${sid}', 1, event);" aria-label="Next photo" class="pointer-events-auto absolute right-0.5 top-1/2 -translate-y-1/2 w-5 h-8 flex items-center justify-center text-white/95 hover:text-white active:scale-90 transition z-20 select-none cursor-pointer">
+              <svg class="w-4 h-4 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
             </button>
-            <div id="cardDots_${sid}" class="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/40 backdrop-blur-xs z-10 pointer-events-auto">
+            <div id="cardDots_${sid}" onclick="event.stopPropagation()" class="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/40 backdrop-blur-xs z-20 pointer-events-auto">
               ${photos.map((_, pIdx) => `
-                <button type="button" onclick="scrollCardToSlide('${sid}', ${pIdx}, event)" class="${pIdx === 0 ? 'w-4 h-1.5 rounded-full bg-amber-400' : 'w-1.5 h-1.5 rounded-full bg-white/60 hover:bg-white'} transition-all shadow-xs" aria-label="Slide ${pIdx + 1}"></button>
+                <button type="button" onclick="event.stopPropagation(); scrollCardToSlide('${sid}', ${pIdx}, event);" class="${pIdx === activeIdx ? 'w-3 h-1 rounded-full bg-amber-400' : 'w-1 h-1 rounded-full bg-white/60 hover:bg-white'} transition-all shadow-xs cursor-pointer" aria-label="Slide ${pIdx + 1}"></button>
               `).join('')}
             </div>
-          </div>`;
-        } else if (primaryImg) {
-          photoSection = `<button type="button" data-id="${sid}" onclick="openPartPhotoLightbox(this.dataset.id, 0)" oncontextmenu="return false;" aria-label="Zoom part photo" class="block w-full max-w-[400px] mx-auto aspect-square bg-gray-50 rounded-xl overflow-hidden mb-2.5 border border-gray-100 cursor-zoom-in no-select active:scale-[0.99] transition-transform" style="-webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;"><img src="${escapeHtml(primaryImg)}" alt="${escapeHtml(i.name)}" draggable="false" oncontextmenu="return false;" class="w-full h-full object-cover pointer-events-none select-none" onerror="handleImgError(this)" /></button>`;
-        }
-        return `<div class="bg-white rounded-2xl p-3 border ${!vis?'border-red-400 bg-red-50/40':'border-gray-200'}">
-          <div class="flex justify-between items-center gap-1.5 mb-1.5">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="bg-gray-900 text-white text-[10px] font-bold px-2 py-0.5 rounded">${escapeHtml(i.serial_code || i.code)}</span>
-              ${visualMatchedIds && visualMatchedIds.has(String(i.id)) ? `<span class="bg-emerald-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded shadow-2xs">📷 Photo Match</span>` : ''}
-              ${isAdmin ? `
-                <button type="button" data-id="${sid}" onclick="openPartForm(this.dataset.id)" class="bg-gray-100 border text-[10px] font-bold px-2 py-0.5 rounded">Edit</button>
-                <button type="button" data-id="${sid}" ${visBusy ? "disabled" : ""} onclick="toggleVis(this.dataset.id)" class="text-[10px] font-bold px-2 py-0.5 rounded ${visBusy ? "opacity-50" : ""} ${vis?'bg-emerald-100 text-emerald-800':'bg-red-100 text-red-700'}">${vis?'SHOW':'HIDE'}</button>
-                <button type="button" data-id="${sid}" ${photoBusy ? "disabled" : ""} onclick="pickPhoto(this.dataset.id)" class="bg-blue-50 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded ${photoBusy ? "opacity-50" : ""}" title="Upload or replace photo">📷</button>
-                ${imgUrl ? `<button type="button" data-id="${sid}" ${photoBusy ? "disabled" : ""} onclick="removePartPhoto(this.dataset.id)" class="bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold px-2 py-0.5 rounded ${photoBusy ? "opacity-50" : ""}" title="Remove photo">✕ Photo</button>` : ''}
-              ` : ''}
-            </div>
-            <span class="text-[10px] text-gray-500 font-semibold shrink-0">${escapeHtml(i.category)}</span>
           </div>
-          ${photoSection}
-          <div class="text-sm font-extrabold text-gray-900">${escapeHtml(i.name)}</div>
-          <div class="text-[10px] text-emerald-800 bg-emerald-50 inline-block px-2 py-0.5 rounded font-bold mt-1">• ${escapeHtml(i.spec)}</div>
-          <div class="mt-2.5 pt-2 border-t flex justify-between items-center gap-2">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-baseline gap-1.5 flex-wrap">
-                <span class="text-lg font-extrabold text-red-600 leading-tight">₹${rate}</span>
-                ${mrp > rate ? `<span class="line-through text-xs text-gray-400 font-normal">₹${mrp}</span>` : ''}
+        ` : `
+          <div class="w-full h-full relative rounded-xl overflow-hidden no-select select-none flex items-center justify-center cursor-zoom-in"
+               data-id="${sid}"
+               onclick="handleCardSlideClick('${sid}', 0, event)"
+               ontouchstart="handleCardSlideTouchStart('${sid}', 0, event)"
+               ontouchmove="handleCardSlideTouchMove('${sid}', event)"
+               ontouchend="handleCardSlideTouchEnd('${sid}', 0, event)">
+            <button type="button" data-id="${sid}" oncontextmenu="return false;" aria-label="Zoom part photo" class="block w-full h-full cursor-zoom-in active:scale-[0.99] transition-transform pointer-events-none select-none" style="-webkit-touch-callout: none; -webkit-user-select: none; user-select: none;">
+              <img src="${escapeHtml(primaryImg || 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=600&q=80')}" alt="${escapeHtml(i.name)}" draggable="false" oncontextmenu="return false;" class="w-full h-full object-contain pt-5 pb-2 cursor-zoom-in pointer-events-none select-none" onerror="handleImgError(this)" />
+            </button>
+          </div>
+        `;
+
+        const isWish = wishlist ? wishlist.has(sid) : false;
+
+        return `<div class="bg-white rounded-2xl border border-blue-100/80 ${!vis ? 'border-red-400 bg-red-50/40' : ''} overflow-hidden flex items-stretch shadow-[0_6px_20px_rgba(30,64,175,0.10)]">
+          <!-- 1. Clean Card Image Fit (w-[50%]) -->
+          <div class="w-[50%] shrink-0 bg-white flex items-center justify-center p-1.5 relative rounded-xl overflow-hidden">
+            <div class="absolute top-2 left-2 z-10 bg-[#051329] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-lg select-none pointer-events-none">
+              ${escapeHtml(i.serial_code || i.code)}
+            </div>
+            ${visualMatchedIds && visualMatchedIds.has(String(i.id)) ? `<div class="absolute bottom-2 left-2 z-10 bg-emerald-600 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded shadow-2xs pointer-events-none select-none">📷 Photo Match</div>` : ''}
+            ${photoContent}
+          </div>
+
+          <!-- 2. Clean Right Safe Area (w-[50%] px-3 py-2.5 flex flex-col justify-between) -->
+          <div class="w-[50%] px-3 py-2.5 flex flex-col justify-between min-w-0">
+            <div class="min-w-0">
+              <!-- Top row: Category pill + Heart wishlist icon button -->
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="bg-[#e0e7ff] text-[#051329] text-[10px] font-bold px-2 py-0.5 rounded-full truncate">${escapeHtml(i.category)}</span>
+                ${isAdmin ? `
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" data-id="${sid}" onclick="openPartForm(this.dataset.id)" class="bg-gray-100 border text-[9px] font-bold px-1.5 py-0.5 rounded">Edit</button>
+                    <button type="button" data-id="${sid}" ${visBusy ? "disabled" : ""} onclick="toggleVis(this.dataset.id)" class="text-[9px] font-bold px-1.5 py-0.5 rounded ${visBusy ? "opacity-50" : ""} ${vis?'bg-emerald-100 text-emerald-800':'bg-red-100 text-red-700'}">${vis?'SHOW':'HIDE'}</button>
+                    <button type="button" data-id="${sid}" ${photoBusy ? "disabled" : ""} onclick="pickPhoto(this.dataset.id)" class="bg-blue-50 text-blue-700 text-[9px] font-bold px-1.5 py-0.5 rounded ${photoBusy ? "opacity-50" : ""}" title="Photo">📷</button>
+                    <button type="button" data-id="${sid}" onclick="askDeletePart(this.dataset.id)" class="text-red-600 text-xs px-1" title="Delete">🗑️</button>
+                  </div>
+                ` : `
+                  <button type="button" onclick="toggleWishlist('${sid}', event)" class="w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 cursor-pointer ${isWish ? 'text-red-500 bg-red-50' : 'text-slate-400 hover:text-red-500 bg-slate-50'}" title="${isWish ? 'Remove from Wishlist' : 'Add to Wishlist'}" aria-label="Wishlist">
+                    <svg class="w-4 h-4 ${isWish ? 'fill-red-500 stroke-red-500' : 'fill-none stroke-current'}" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                    </svg>
+                  </button>
+                `}
               </div>
+
+              <!-- Bold 2-line Product Title -->
+              <h3 class="text-[#051329] font-extrabold text-xs uppercase line-clamp-2 leading-snug mt-1">${escapeHtml(i.name)}</h3>
+
+              <!-- Green ✓ In Stock pill -->
+              <div class="mt-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full w-fit">
+                ✓ In Stock
+              </div>
+
+              <!-- Price row: Bold Red selling price + strikethrough MRP -->
+              <div class="flex items-baseline gap-1.5 flex-wrap mt-1">
+                <span class="text-base font-black text-[#dc2626]">₹${rate}</span>
+                ${mrp > rate ? `<span class="text-[11px] text-slate-400 line-through">₹${mrp}</span>` : ''}
+              </div>
+
+              <!-- Discount row: Red % OFF badge + Green Save ₹... outline badge -->
               ${savings > 0 ? `
-                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
-                  <span class="bg-red-600 text-white text-[11px] font-bold px-1.5 py-0.5 rounded leading-none shrink-0">${discountPercent}% OFF</span>
-                  <span class="bg-green-100 text-green-700 border border-green-300 text-[11px] font-bold px-1.5 py-0.5 rounded leading-none shrink-0">Save ₹${savings}</span>
+                <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
+                  <span class="bg-[#dc2626] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full leading-none">${discountPercent}% OFF</span>
+                  <span class="border border-emerald-500 text-emerald-700 text-[9px] font-bold px-1.5 py-0.5 rounded-full leading-none">Save ₹${savings}</span>
                 </div>
               ` : ''}
+
+              <!-- Star Rating Line: Yellow star with bold 4.5 and (120 Reviews) -->
+              <div class="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500">
+                <svg class="w-3.5 h-3.5 text-[#facc15] fill-[#facc15] shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+                </svg>
+                <span class="font-bold text-slate-800">4.5</span>
+                <span>(120 Reviews)</span>
+              </div>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              ${isAdmin
-                ? `<button type="button" data-id="${sid}" onclick="askDeletePart(this.dataset.id)" class="bg-red-50 text-red-600 text-xs px-2.5 py-1.5 rounded-lg font-bold" title="Delete part">🗑️</button>`
-                : `
-                  <button type="button" data-id="${sid}" onclick="openSingleOrderCheckout(this.dataset.id)" class="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold px-3 py-1.5 rounded-xl">WA</button>
-                  ${qty > 0
-                    ? `<div class="bg-gray-900 text-white rounded-xl px-2.5 py-1.5 text-xs font-bold flex items-center gap-2"><button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,-1)" aria-label="Decrease quantity">−</button><span>${qty}</span><button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,1)" aria-label="Increase quantity">+</button></div>`
-                    : `<button type="button" data-id="${sid}" onclick="addCart(this.dataset.id,1)" class="bg-gray-900 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl">+ Add to Cart</button>`}
-                `}
+
+            <!-- Bottom row: - 1 + stepper stacked above full-width Deep Navy Add to Cart button -->
+            <div class="mt-2.5 pt-1.5 border-t border-slate-100 flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Qty</span>
+                <div class="flex items-center bg-slate-100 rounded-full px-2 py-0.5 text-xs font-bold text-slate-800 border border-slate-200/60 shadow-2xs">
+                  <button type="button" onclick="handleCardQtyChange('${sid}', -1, event)" class="w-5 h-5 flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-90 text-sm font-black cursor-pointer select-none" aria-label="Decrease quantity">−</button>
+                  <span class="w-6 text-center font-black text-xs text-[#051329] select-none">${curQty}</span>
+                  <button type="button" onclick="handleCardQtyChange('${sid}', 1, event)" class="w-5 h-5 flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-90 text-sm font-black cursor-pointer select-none" aria-label="Increase quantity">+</button>
+                </div>
+              </div>
+              <button type="button" onclick="handleCardAddToCart('${sid}', event)" class="w-full bg-[#051329] hover:bg-[#0a1e3f] active:scale-[0.98] text-white text-[11px] font-bold py-1.5 rounded-full flex items-center justify-center gap-1.5 shadow-xs transition-transform cursor-pointer">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="9" cy="21" r="1"/>
+                  <circle cx="20" cy="21" r="1"/>
+                  <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+                </svg>
+                <span>${(cart[sid] || 0) > 0 ? `Add to Cart (${cart[sid]})` : 'Add to Cart'}</span>
+              </button>
             </div>
           </div>
         </div>`;
       }).join("");
+
+      requestAnimationFrame(() => {
+        list.forEach(i => {
+          const sid = String(i.id);
+          const savedSlide = cardSlideMap[sid];
+          if (savedSlide && savedSlide > 0) {
+            const el = document.getElementById(`cardScroll_${sid}`);
+            if (el && el.clientWidth) {
+              el.scrollLeft = savedSlide * el.clientWidth;
+            }
+          }
+        });
+      });
+    }
+
+    function convertImageUrlToJpegDataUrl(url, timeoutMs = 2500) {
+      return new Promise((resolve) => {
+        if (!url || typeof url !== "string") return resolve(null);
+        const cleanUrl = url.trim();
+        if (!cleanUrl) return resolve(null);
+
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+
+        let done = false;
+        const timer = setTimeout(() => {
+          if (!done) {
+            done = true;
+            resolve(null);
+          }
+        }, timeoutMs);
+
+        img.onload = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = 64;
+            canvas.height = 64;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return resolve(null);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, 64, 64);
+            ctx.drawImage(img, 0, 0, 64, 64);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.75);
+            resolve(dataUrl);
+          } catch (e) {
+            resolve(null);
+          }
+        };
+
+        img.onerror = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve(null);
+        };
+
+        img.src = cleanUrl;
+      });
+    }
+
+    async function downloadRateListPdf() {
+      const btn = document.getElementById("downloadRateListPdfBtn");
+      const btnText = document.getElementById("downloadRateListPdfText");
+
+      const origText = btnText ? btnText.textContent : "Download PDF";
+      if (btn) btn.disabled = true;
+      if (btnText) btnText.textContent = "Downloading PDF...";
+
+      try {
+        // Ensure jsPDF and AutoTable are loaded
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+          await new Promise((resolve, reject) => {
+            let attempts = 0;
+            const check = () => {
+              if (window.jspdf && window.jspdf.jsPDF) return resolve(true);
+              attempts++;
+              if (attempts > 50) return reject(new Error("Timeout loading PDF library"));
+              setTimeout(check, 100);
+            };
+            const s1 = document.createElement("script");
+            s1.src = "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js";
+            s1.onload = () => {
+              const s2 = document.createElement("script");
+              s2.src = "https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js";
+              s2.onload = () => check();
+              s2.onerror = () => reject(new Error("AutoTable failed to load"));
+              document.head.appendChild(s2);
+            };
+            s1.onerror = () => reject(new Error("jsPDF failed to load"));
+            document.head.appendChild(s1);
+          });
+        }
+
+        const { jsPDF } = window.jspdf || window;
+        if (!jsPDF) {
+          throw new Error("jsPDF constructor unavailable");
+        }
+
+        const doc = new jsPDF({
+          orientation: "portrait",
+          unit: "pt",
+          format: "a4"
+        });
+
+        const activeList = Array.isArray(currentFilteredCatalogItems) && currentFilteredCatalogItems.length > 0
+          ? currentFilteredCatalogItems
+          : getList();
+
+        // Preload & compress product images to 64x64 JPEG via offscreen canvas
+        const imagePromises = activeList.map((item) => {
+          const photos = typeof getProductDisplaySlides === "function" ? getProductDisplaySlides(item) : [];
+          const rawImg = (photos && photos.length ? photos[0] : "") || sanitizeImageUrl(item.image_url || item.image || "");
+          return convertImageUrlToJpegDataUrl(rawImg, 2200);
+        });
+        const preloadedImages = await Promise.all(imagePromises);
+
+        const todayStr = new Date().toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric"
+        });
+
+        // Store Header Box: #051329 Deep Navy
+        doc.setFillColor(5, 19, 41);
+        doc.rect(36, 28, 523, 70, "F");
+
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(14);
+        doc.setFont("helvetica", "bold");
+        doc.text("GHUMO BIKE STORE", 48, 50);
+
+        doc.setFontSize(9.5);
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(254, 202, 202);
+        doc.text("Wholesale & Retail Spare Parts Rate List", 48, 66);
+
+        doc.setFontSize(8.5);
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(226, 232, 240);
+        doc.text(`WhatsApp: +91 9625489457  |  Faridabad, Haryana  |  Date: ${todayStr}`, 48, 82);
+
+        // Filter / Summary Line
+        let filterDesc = activeCat && activeCat !== "All Items" ? `Category: ${activeCat}` : "All Items";
+        if (activeBrand) filterDesc += ` | Brand: ${activeBrand}`;
+        if (query) filterDesc += ` | Search: "${query}"`;
+        filterDesc += ` | Total Visible: ${activeList.length} Items`;
+
+        doc.setFontSize(8);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(71, 85, 105);
+        doc.text(filterDesc, 38, 114);
+
+        // Table Rows: S.No, Photo, Part Name, Category / Bike Model, Rate (Rs.)
+        const rows = activeList.map((item, idx) => {
+          const sNo = String(idx + 1);
+          const photoPlaceholder = preloadedImages[idx] ? "" : "-";
+          const name = item.name || "Spare Part";
+          const cat = item.category || "General";
+          const spec = item.spec ? ` (${item.spec})` : "";
+          const brand = item.brand ? ` [${item.brand}]` : "";
+          const rateVal = Math.max(0, Number(item.rate ?? item.price) || 0);
+          return [sNo, photoPlaceholder, `${name}${spec}`, `${cat}${brand}`, `Rs. ${rateVal}`];
+        });
+
+        const autoTableFn = (typeof doc.autoTable === "function") 
+          ? doc.autoTable.bind(doc) 
+          : (window.jspdf && typeof window.jspdf.autoTable === "function")
+            ? (opts) => window.jspdf.autoTable(doc, opts)
+            : null;
+
+        if (autoTableFn) {
+          autoTableFn({
+            startY: 122,
+            margin: { left: 36, right: 36, bottom: 42 },
+            head: [["S.No", "Photo", "Part Name", "Category / Bike Model", "Rate (Rs.)"]],
+            body: rows,
+            theme: "striped",
+            headStyles: {
+              fillColor: [5, 19, 41],
+              textColor: [255, 255, 255],
+              fontSize: 9,
+              fontStyle: "bold",
+              halign: "left"
+            },
+            columnStyles: {
+              0: { halign: "center", cellWidth: 26 },
+              1: { halign: "center", cellWidth: 20, minCellHeight: 18 },
+              2: { halign: "left", fontStyle: "bold" },
+              3: { halign: "left" },
+              4: { halign: "right", fontStyle: "bold", textColor: [220, 38, 38], cellWidth: 68 }
+            },
+            alternateRowStyles: {
+              fillColor: [248, 250, 252]
+            },
+            styles: {
+              fontSize: 8.5,
+              cellPadding: 4,
+              valign: "middle",
+              minCellHeight: 18
+            },
+            didDrawCell: (data) => {
+              if (data.section === "body" && data.column.index === 1) {
+                const rowIdx = data.row.index;
+                const imgData = preloadedImages[rowIdx];
+                if (imgData) {
+                  const imgSize = 14;
+                  const x = data.cell.x + (data.cell.width - imgSize) / 2;
+                  const y = data.cell.y + (data.cell.height - imgSize) / 2;
+                  try {
+                    doc.addImage(imgData, "JPEG", x, y, imgSize, imgSize);
+                  } catch (err) {}
+                }
+              }
+            },
+            didDrawPage: (data) => {
+              const pageCount = doc.internal.getNumberOfPages();
+              doc.setFontSize(7.5);
+              doc.setFont("helvetica", "normal");
+              doc.setTextColor(148, 163, 184);
+              doc.text(
+                `GHUMO BIKE STORE • Page ${pageCount} • Direct WhatsApp Orders: +91 9625489457`,
+                36,
+                815
+              );
+            }
+          });
+        }
+
+        doc.save("GHUMO-BIKE-STORE-Rate-List.pdf");
+        showToast("Rate List PDF Downloaded ✓", 2500);
+      } catch (err) {
+        console.error("PDF generation error:", err);
+        showToast("Could not generate PDF. Please try again.", 3000);
+      } finally {
+        setTimeout(() => {
+          if (btn) btn.disabled = false;
+          if (btnText) btnText.textContent = origText;
+        }, 1200);
+      }
     }
 
 // CART & CHECKOUT (SAVES TO SUPABASE customers + customer_orders BEFORE OPENING WHATSAPP)
@@ -3482,23 +5740,26 @@ function tokenize(str) {
 
     function getSavedCustomerDetails() {
       try {
-        const saved = JSON.parse(localStorage.getItem("gbs_last_customer") || "null");
-        if (
-          saved &&
-          String(saved.customer_name || "").trim() &&
-          String(saved.mobile_number || "").trim() &&
-          String(saved.shop_name_or_number || "").trim() &&
-          String(saved.full_address || "").trim() &&
-          String(saved.area_locality || "").trim() &&
-          String(saved.pin_code || "").trim()
-        ) {
+        const prof = (typeof getCustomerProfile === "function") ? getCustomerProfile() : null;
+        if (prof && (prof.name || prof.phone || prof.address || prof.city || prof.pin)) {
           return {
-            customer_name: String(saved.customer_name).trim(),
-            mobile_number: String(saved.mobile_number).trim(),
-            shop_name_or_number: String(saved.shop_name_or_number).trim(),
-            full_address: String(saved.full_address).trim(),
-            area_locality: String(saved.area_locality).trim(),
-            pin_code: String(saved.pin_code).trim()
+            customer_name: prof.name || "",
+            mobile_number: prof.phone || "",
+            shop_name_or_number: prof.shop || "",
+            full_address: prof.address || "",
+            area_locality: prof.city || "",
+            pin_code: prof.pin || ""
+          };
+        }
+        const saved = JSON.parse(localStorage.getItem("gbs_last_customer") || "null");
+        if (saved && (saved.customer_name || saved.mobile_number || saved.full_address)) {
+          return {
+            customer_name: String(saved.customer_name || "").trim(),
+            mobile_number: String(saved.mobile_number || "").trim(),
+            shop_name_or_number: String(saved.shop_name_or_number || "").trim(),
+            full_address: String(saved.full_address || "").trim(),
+            area_locality: String(saved.area_locality || "").trim(),
+            pin_code: String(saved.pin_code || "").trim()
           };
         }
       } catch (err) {}
@@ -3631,6 +5892,9 @@ function tokenize(str) {
       if (typeof updateDetailModalCart === "function") {
         updateDetailModalCart();
       }
+      if (typeof updateLightboxCartAction === "function") {
+        updateLightboxCartAction();
+      }
       const drawer = document.getElementById("cartDrawerModal");
       if (drawer && !drawer.classList.contains("hidden")) {
         renderCartDrawer();
@@ -3650,6 +5914,9 @@ function tokenize(str) {
         updateCartBar();
         if (typeof updateDetailModalCart === "function") {
           updateDetailModalCart();
+        }
+        if (typeof updateLightboxCartAction === "function") {
+          updateLightboxCartAction();
         }
         const drawer = document.getElementById("cartDrawerModal");
         if (drawer && !drawer.classList.contains("hidden")) {
@@ -4155,9 +6422,12 @@ function tokenize(str) {
         return `${idx + 1}. *${codePrefix}${it.name}*\n   Qty: ${it.qty} × ₹${it.price} = *₹${it.subtotal}*`;
       }).join("\n\n");
 
+      const custProf = (typeof getCustomerProfile === "function") ? getCustomerProfile() : null;
+      const custIdLine = custProf && custProf.id ? `*Customer ID:* ${custProf.id}\n` : "";
+
       const msg = [
         `*NEW ORDER - GHUMO BIKE STORE*`,
-        `*Customer:* ${customer_name} (${mobile_number})`,
+        `${custIdLine}*Customer:* ${customer_name} (${mobile_number})`,
         `*Shop:* ${shop_name_or_number}`,
         `*Address:* ${addressLine}`,
         `---`,
@@ -4176,6 +6446,29 @@ function tokenize(str) {
       if (cloudSaved) {
         checkoutOrderCompleted = true;
         saveLastCustomerDetails(customerDetailsPayload);
+        if (typeof saveCustomerProfile === "function") {
+          saveCustomerProfile({
+            name: customer_name,
+            phone: mobile_number,
+            shop: shop_name_or_number,
+            address: full_address,
+            city: area_locality,
+            pin: pin_code
+          });
+        }
+        const orderId = "ORD-" + Math.floor(100000 + Math.random() * 900000);
+        saveCustomerOrderLocally({
+          id: orderId,
+          date: new Date().toISOString(),
+          status: "Pending",
+          customer_name,
+          mobile_number,
+          shop_name_or_number,
+          full_address: addressLine,
+          items: orderItems,
+          total_amount,
+          waUrl
+        });
 
         if (!isSingleOrder) {
           cart = {};
@@ -4224,6 +6517,29 @@ function tokenize(str) {
       const pending = pendingFallbackCustomerPayload;
       if (pending && pending.details) {
         saveLastCustomerDetails(pending.details);
+        if (typeof saveCustomerProfile === "function") {
+          saveCustomerProfile({
+            name: pending.details.customer_name,
+            phone: pending.details.mobile_number,
+            shop: pending.details.shop_name_or_number,
+            address: pending.details.full_address,
+            city: pending.details.area_locality,
+            pin: pending.details.pin_code
+          });
+        }
+        const orderId = "ORD-" + Math.floor(100000 + Math.random() * 900000);
+        saveCustomerOrderLocally({
+          id: orderId,
+          date: new Date().toISOString(),
+          status: "Pending",
+          customer_name: pending.details.customer_name,
+          mobile_number: pending.details.mobile_number,
+          shop_name_or_number: pending.details.shop_name_or_number,
+          full_address: `${pending.details.full_address || ""}${pending.details.area_locality ? `, ${pending.details.area_locality}` : ""}${pending.details.pin_code ? ` - ${pending.details.pin_code}` : ""}`,
+          items: pending.orderItems || [],
+          total_amount: pending.total_amount || 0,
+          waUrl: pending.waUrl || ""
+        });
         if (!pending.isSingleOrder) {
           cart = {};
           saveCartStorage();
@@ -4397,4 +6713,1294 @@ function tokenize(str) {
     window.setCardPhotoSlide = setCardPhotoSlide;
     window.getProductDisplaySlides = getProductDisplaySlides;
 
+    // ==========================================
+    // 📢 16:9 VIDEO & IMAGE ADS MODULE
+    // ==========================================
+    const PREVIEW_ADS_KEY = "gbs_preview_ads_v1";
+    const LIVE_ADS_KEY = "gbs_live_ads_v1";
 
+    const DEFAULT_PREVIEW_ADS = [
+      {
+        id: "ad_hero_chain_01",
+        type: "image",
+        mediaUrl: "https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80",
+        headline: "Mega Savings // Heavy Duty Chain Kits",
+        tagline: "Bike parts ke liye kahi mat jao, Ghumo par aao",
+        showPromoBanner: true,
+        productId: 1,
+        active: true,
+        order: 0,
+        createdAt: "2026-01-01T00:00:00.000Z"
+      },
+      {
+        id: "ad_cables_02",
+        type: "image",
+        mediaUrl: "https://images.unsplash.com/photo-1568772585407-9361f9bf3a87?auto=format&fit=crop&w=1200&q=80",
+        headline: "1-Year Warranty Cables // Genuine Brake Shoes",
+        tagline: "Sabhi bike models ke genuine parts wholesale rates par",
+        showPromoBanner: false,
+        productId: 9,
+        active: true,
+        order: 1,
+        createdAt: "2026-01-01T00:00:00.000Z"
+      }
+    ];
+
+    let storeAds = [];
+    let storeAdsLoaded = false;
+    let pendingDeleteAdId = null;
+    let currentAdIndex = 0;
+    let adCarouselTimer = null;
+    let isAdAddFormOpen = false;
+    let editingAdId = null;
+    let adFormMediaType = "image";
+    let adFormMediaUrl = "";
+    let adFormMediaDuration = 0;
+    let adFormShowPromoBanner = false;
+    let adFormHeadline = "";
+    let adFormTagline = "";
+    let adFormLinkedProductId = null;
+    let adFormActive = true;
+    let adSoundMuted = true;
+    let adCarouselTouchStartX = 0;
+    let adCarouselTouchStartY = 0;
+
+    let isUploadingBannerMedia = false;
+    let bannerUploadStatusText = "";
+    let bannerUploadError = null;
+    let isSavingBanner = false;
+    let bannerSaveError = null;
+    let bannerSupabaseStatus = "";
+
+    function renderBicolorHeadline(text) {
+      if (!text) return "";
+      const raw = String(text).trim();
+      if (raw.includes("//")) {
+        const parts = raw.split("//");
+        return `<span class="text-white">${escapeHtml(parts[0].trim())}</span> <span class="text-[#facc15]">${escapeHtml(parts.slice(1).join("//").trim())}</span>`;
+      }
+      if (raw.includes(":")) {
+        const parts = raw.split(":");
+        return `<span class="text-white">${escapeHtml(parts[0].trim())}:</span> <span class="text-[#facc15]">${escapeHtml(parts.slice(1).join(":").trim())}</span>`;
+      }
+      const words = raw.split(/\s+/);
+      if (words.length <= 1) {
+        return `<span class="text-white">${escapeHtml(raw)}</span>`;
+      }
+      if (words.length === 2) {
+        return `<span class="text-white">${escapeHtml(words[0])}</span> <span class="text-[#facc15]">${escapeHtml(words[1])}</span>`;
+      }
+      const mid = Math.ceil(words.length / 2);
+      const first = words.slice(0, mid).join(" ");
+      const second = words.slice(mid).join(" ");
+      return `<span class="text-white">${escapeHtml(first)}</span> <span class="text-[#facc15]">${escapeHtml(second)}</span>`;
+    }
+
+    function parsePromoHeadlineParts(text) {
+      if (!text) return { line1: "", line2: "" };
+      const raw = String(text).trim();
+      if (raw.includes("//")) {
+        const parts = raw.split("//");
+        return {
+          line1: parts[0].trim(),
+          line2: parts.slice(1).join("//").trim()
+        };
+      }
+      if (raw.includes(":")) {
+        const parts = raw.split(":");
+        return {
+          line1: parts[0].trim(),
+          line2: parts.slice(1).join(":").trim()
+        };
+      }
+      const words = raw.split(/\s+/).filter(Boolean);
+      if (words.length <= 1) {
+        return { line1: words[0] || "", line2: "" };
+      }
+      if (words.length === 2) {
+        return { line1: words[0], line2: words[1] };
+      }
+      const mid = Math.ceil(words.length / 2);
+      return {
+        line1: words.slice(0, mid).join(" "),
+        line2: words.slice(mid).join(" ")
+      };
+    }
+
+    function goToAdSlide(idx, event) {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      const activeAds = (storeAds || []).filter(a => a.active === true);
+      if (idx < 0 || idx >= activeAds.length) return;
+      currentAdIndex = idx;
+      renderHomeAdCarousel();
+    }
+
+    function loadStoreAds() {
+      try {
+        const isPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
+        const key = isPreview ? PREVIEW_ADS_KEY : LIVE_ADS_KEY;
+        const raw = localStorage.getItem(key);
+        if (raw !== null) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const hasActive = parsed.some(a => a && a.active === true);
+            if (hasActive) {
+              storeAds = parsed;
+              storeAdsLoaded = true;
+              return storeAds;
+            }
+          }
+        }
+      } catch (e) {
+        console.warn("Failed reading ads from localStorage:", e);
+      }
+      storeAds = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_ADS));
+      storeAdsLoaded = true;
+      try {
+        const isPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
+        const key = isPreview ? PREVIEW_ADS_KEY : LIVE_ADS_KEY;
+        localStorage.setItem(key, JSON.stringify(storeAds));
+      } catch (e) {}
+      return storeAds;
+    }
+
+    async function saveStoreAds(ads) {
+      storeAds = Array.isArray(ads) ? ads : [];
+      storeAdsLoaded = true;
+      const isPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
+      const key = isPreview ? PREVIEW_ADS_KEY : LIVE_ADS_KEY;
+      try {
+        localStorage.setItem(key, JSON.stringify(storeAds));
+      } catch (e) {
+        console.warn("Error saving ads to localStorage:", e);
+      }
+    }
+
+    async function fetchStoreAdsFromSupabase(forceRefresh = false) {
+      if (!sb) return;
+      try {
+        let query = sb.from("ad_banners").select("*").order("sort_order", { ascending: true });
+        if (typeof isAdmin === "undefined" || !isAdmin) {
+          query = query.eq("is_active", true);
+        }
+        const { data, error } = await query;
+        if (error) {
+          console.warn("Supabase ad_banners fetch error:", error);
+          bannerSupabaseStatus = error.message || String(error);
+          return;
+        }
+        if (Array.isArray(data) && data.length > 0) {
+          bannerSupabaseStatus = "";
+          storeAds = data.map(r => ({
+            id: r.id,
+            type: r.media_type || (r.type || "image"),
+            mediaUrl: r.media_url || r.mediaUrl,
+            headline: r.title || r.headline || "Store Special Offer",
+            tagline: r.tagline || "",
+            showPromoBanner: Boolean(r.show_promo_banner ?? r.showPromoBanner),
+            productId: r.linked_product_id ?? r.productId ?? null,
+            active: r.is_active ?? r.active ?? true,
+            order: r.sort_order ?? r.order ?? 0,
+            createdAt: r.created_at || r.createdAt
+          }));
+          storeAdsLoaded = true;
+          await saveStoreAds(storeAds);
+          if (typeof isAdmin === "undefined" || !isAdmin) {
+            renderHomeAdCarousel();
+          } else {
+            renderAdminAdsManager();
+          }
+        }
+      } catch (err) {
+        console.warn("Error fetching banners from Supabase:", err);
+      }
+    }
+
+    async function uploadBannerMediaFileToSupabase(file) {
+      if (!file) return null;
+      if (!sb) {
+        throw new Error("Supabase is not initialized. Please check connection.");
+      }
+
+      const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov|m4v|mkv)$/i.test(file.name);
+
+      if (isVideo) {
+        const tempVideo = document.createElement("video");
+        tempVideo.preload = "metadata";
+        const objectUrl = URL.createObjectURL(file);
+        tempVideo.src = objectUrl;
+        await new Promise((resolve) => {
+          tempVideo.onloadedmetadata = () => {
+            URL.revokeObjectURL(objectUrl);
+            const duration = tempVideo.duration;
+            if (duration > 61) {
+              throw new Error(`Video is too long (${Math.round(duration)}s)! Maximum allowed is 60s.`);
+            }
+            adFormMediaDuration = Math.round(duration);
+            resolve();
+          };
+          tempVideo.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve();
+          };
+        });
+      }
+
+      isUploadingBannerMedia = true;
+      bannerUploadStatusText = `Uploading ${isVideo ? 'video' : 'image'} (${(file.size / (1024 * 1024)).toFixed(1)}MB) to Supabase Storage (banners/)...`;
+      bannerUploadError = null;
+      renderAdminAdsManager();
+
+      try {
+        const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const ext = cleanName.split('.').pop() || (isVideo ? 'mp4' : 'jpg');
+        const safeKey = `banners/banner_${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`;
+        const contentType = file.type || (isVideo ? (ext === 'webm' ? 'video/webm' : 'video/mp4') : (ext === 'png' ? 'image/png' : (ext === 'webp' ? 'image/webp' : 'image/jpeg')));
+
+        const { data: uploadData, error: uploadErr } = await sb.storage
+          .from(PHOTO_BUCKET)
+          .upload(safeKey, file, { contentType, upsert: true });
+
+        if (uploadErr) {
+          throw uploadErr;
+        }
+
+        const { data: pubData } = sb.storage.from(PHOTO_BUCKET).getPublicUrl(safeKey);
+        if (!pubData || !pubData.publicUrl) {
+          throw new Error("Could not generate public URL for uploaded banner.");
+        }
+
+        adFormMediaUrl = pubData.publicUrl;
+        adFormMediaType = isVideo ? "video" : "image";
+        isUploadingBannerMedia = false;
+        bannerUploadStatusText = "";
+        bannerUploadError = null;
+        showToast(`${isVideo ? 'Video' : '16:9 Image'} uploaded to Supabase Storage ✅`, 2200);
+        renderAdminAdsManager();
+        return adFormMediaUrl;
+      } catch (err) {
+        isUploadingBannerMedia = false;
+        bannerUploadStatusText = "";
+        bannerUploadError = err.message || err.error_description || String(err);
+        showToast(`Upload failed: ${bannerUploadError}`, 4000, true);
+        renderAdminAdsManager();
+        throw err;
+      }
+    }
+
+    function renderHomeAdCarousel() {
+      const container = document.getElementById("homeAdCarouselContainer");
+      if (!container) return;
+
+      if (typeof isAdmin !== "undefined" && isAdmin) {
+        container.classList.add("hidden");
+        container.innerHTML = "";
+        if (adCarouselTimer) {
+          clearTimeout(adCarouselTimer);
+          adCarouselTimer = null;
+        }
+        return;
+      }
+
+      if (!storeAdsLoaded || !storeAds || storeAds.length === 0) {
+        loadStoreAds();
+      }
+
+      let activeAds = (storeAds || []).filter(a => a && a.active === true);
+      if (!activeAds || activeAds.length === 0) {
+        storeAds = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_ADS));
+        activeAds = storeAds.filter(a => a && a.active === true);
+      }
+      if (!activeAds || activeAds.length === 0) {
+        activeAds = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_ADS));
+      }
+
+      container.classList.remove("hidden");
+
+      if (currentAdIndex >= activeAds.length || currentAdIndex < 0) {
+        currentAdIndex = 0;
+      }
+
+      const activeAd = activeAds[currentAdIndex] || activeAds[0];
+      if (!activeAd) return;
+
+      if (adCarouselTimer) {
+        clearTimeout(adCarouselTimer);
+        adCarouselTimer = null;
+      }
+
+      if (activeAds.length > 1) {
+        if (activeAd.type === "image") {
+          adCarouselTimer = setTimeout(() => {
+            nextAdSlide();
+          }, 5000);
+        } else if (activeAd.type === "video") {
+          adCarouselTimer = setTimeout(() => {
+            nextAdSlide();
+          }, 25000);
+        }
+      }
+
+      const soundToggleHtml = activeAd.type === "video"
+        ? `<button type="button" onclick="toggleAdSound(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" class="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-black/65 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 z-20 cursor-pointer hover:bg-black/85 active:scale-90 transition-transform shadow-md" aria-label="Toggle Sound">${adSoundMuted ? `<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path></svg>` : `<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>`}</button>`
+        : "";
+
+      const navControlsHtml = activeAds.length > 1 ? `
+        <button type="button" onclick="prevAdSlide(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" aria-label="Previous Ad" class="absolute left-0.5 top-1/2 -translate-y-1/2 w-9 h-12 flex items-center justify-center bg-transparent border-0 shadow-none text-white/90 hover:text-white active:scale-90 transition z-30 cursor-pointer pointer-events-auto select-none">
+          <svg class="w-5 h-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] text-white/90" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+        </button>
+        <button type="button" onclick="nextAdSlide(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" aria-label="Next Ad" class="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-12 flex items-center justify-center bg-transparent border-0 shadow-none text-white/90 hover:text-white active:scale-90 transition z-30 cursor-pointer pointer-events-auto select-none">
+          <svg class="w-5 h-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] text-white/90" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+        </button>
+        <div class="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/40 backdrop-blur-xs z-30 pointer-events-auto">
+          ${activeAds.map((_, idx) => `
+            <button type="button" onclick="goToAdSlide(${idx}, event)" aria-label="Slide ${idx + 1}" class="${idx === currentAdIndex ? 'w-4 h-1 rounded-full bg-amber-400' : 'w-1.5 h-1 rounded-full bg-white/50 hover:bg-white'} transition-all shadow-xs"></button>
+          `).join('')}
+        </div>
+      ` : "";
+
+      const slideHtml = `
+        <div class="w-full h-full relative overflow-hidden flex items-center justify-center ${activeAd.productId ? 'cursor-pointer' : ''}"
+             onclick="handleAdDealClick(${activeAd.productId ? activeAd.productId : 'null'})">
+          ${activeAd.type === "video" ? `
+            <video id="activeAdVideo" class="w-full h-full object-cover pointer-events-none select-none" src="${escapeHtml(activeAd.mediaUrl)}" autoplay muted playsinline loop onended="handleAdVideoEnded()"></video>
+            ${soundToggleHtml}
+          ` : `
+            <img src="${escapeHtml(activeAd.mediaUrl)}" alt="${escapeHtml(activeAd.headline || 'Store Ad')}" class="w-full h-full object-cover pointer-events-none select-none" loading="eager" onerror="this.src='https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80'" />
+          `}
+          ${navControlsHtml}
+        </div>
+      `;
+
+      container.innerHTML = `
+        <div class="w-full">
+          <div id="adCarouselFrame"
+               class="w-full aspect-video relative rounded-2xl overflow-hidden shadow-lg border border-white/10 bg-black select-none"
+               ontouchstart="handleAdTouchStart(event)"
+               ontouchend="handleAdTouchEnd(event)">
+            ${slideHtml}
+          </div>
+        </div>
+      `;
+
+      if (activeAd.type === "video") {
+        setTimeout(() => {
+          const v = document.getElementById("activeAdVideo");
+          if (v) {
+            v.muted = adSoundMuted;
+            v.play().catch(() => {});
+          }
+        }, 50);
+      }
+    }
+
+    function nextAdSlide(event) {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      if (typeof isAdmin !== "undefined" && isAdmin) {
+        if (adCarouselTimer) {
+          clearTimeout(adCarouselTimer);
+          adCarouselTimer = null;
+        }
+        return;
+      }
+      const activeAds = (storeAds || []).filter(a => a.active === true);
+      if (activeAds.length <= 1) return;
+      currentAdIndex = (currentAdIndex + 1) % activeAds.length;
+      renderHomeAdCarousel();
+    }
+
+    function prevAdSlide(event) {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      if (typeof isAdmin !== "undefined" && isAdmin) {
+        if (adCarouselTimer) {
+          clearTimeout(adCarouselTimer);
+          adCarouselTimer = null;
+        }
+        return;
+      }
+      const activeAds = (storeAds || []).filter(a => a.active === true);
+      if (activeAds.length <= 1) return;
+      currentAdIndex = (currentAdIndex - 1 + activeAds.length) % activeAds.length;
+      renderHomeAdCarousel();
+    }
+
+    function handleAdTouchStart(e) {
+      if (!e.touches || e.touches.length === 0) return;
+      adCarouselTouchStartX = e.touches[0].clientX;
+      adCarouselTouchStartY = e.touches[0].clientY;
+    }
+
+    function handleAdTouchEnd(e) {
+      if (!e.changedTouches || e.changedTouches.length === 0) return;
+      const deltaX = e.changedTouches[0].clientX - adCarouselTouchStartX;
+      const deltaY = e.changedTouches[0].clientY - adCarouselTouchStartY;
+      if (Math.abs(deltaX) > 35 && Math.abs(deltaX) > Math.abs(deltaY)) {
+        if (deltaX < 0) {
+          nextAdSlide();
+        } else {
+          prevAdSlide();
+        }
+      }
+    }
+
+    function toggleAdSound(event) {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      adSoundMuted = !adSoundMuted;
+      const v = document.querySelector("#homeAdCarouselContainer video");
+      if (v) {
+        v.muted = adSoundMuted;
+        if (!adSoundMuted) {
+          v.play().catch(() => {});
+        }
+      }
+      renderHomeAdCarousel();
+    }
+
+    function handleAdVideoEnded() {
+      nextAdSlide();
+    }
+
+    function handleAdDealClick(pid) {
+      if (!pid) {
+        showToast("Explore all bike parts below 🏍️", 1800);
+        const cat = document.getElementById("catalogBox");
+        if (cat) cat.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      const searchInput = document.getElementById("searchInput");
+      if (searchInput && searchInput.value) {
+        searchInput.value = "";
+        searchTerm = "";
+      }
+      activeCategory = "All";
+      renderAll();
+
+      setTimeout(() => {
+        const el = document.getElementById("part-" + pid);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.classList.add("ring-4", "ring-amber-400");
+          setTimeout(() => el.classList.remove("ring-4", "ring-amber-400"), 2400);
+          showToast("Viewing featured deal ⚡", 1800);
+        } else {
+          showToast("Deal product listed below 🏍️", 1800);
+        }
+      }, 150);
+    }
+
+    // ==========================================
+    // ADMIN ADS MANAGER SECTION
+    // ==========================================
+    function renderAdminAdsManager() {
+      const container = document.getElementById("adminAdsManagerContent");
+      if (!container) return;
+
+      if (!storeAdsLoaded) {
+        loadStoreAds();
+      }
+
+      const activeCount = storeAds.filter(a => a.active).length;
+
+      let productOptions = `<option value="">-- None (General Brand / Store Offer) --</option>`;
+      if (Array.isArray(items)) {
+        productOptions += items.map(p => {
+          const isSelected = (adFormLinkedProductId === p.id) ? "selected" : "";
+          return `<option value="${p.id}" ${isSelected}>${escapeHtml(p.code || '#' + p.id)} - ${escapeHtml(p.name)} (₹${p.price})</option>`;
+        }).join("");
+      }
+
+      let formHtml = "";
+      if (isAdAddFormOpen) {
+        formHtml = `
+          <div id="adminAdEditorCard" class="bg-[#1c1d22] border border-amber-500/40 rounded-xl p-3.5 space-y-3.5 shadow-xl">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-extrabold ${editingAdId ? 'text-blue-400' : 'text-amber-400'} flex items-center gap-1.5">
+                  <span>${editingAdId ? '✏️ Edit 16:9 Ad &amp; Replace Media' : '✨ Create New 16:9 Ad or Offer'}</span>
+                </h3>
+                ${editingAdId ? `
+                  <span class="bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[9px] font-black px-1.5 py-0.5 rounded">
+                    Editing Mode
+                  </span>
+                ` : ''}
+              </div>
+              <button type="button" onclick="toggleAddAdForm(false)" class="text-gray-400 hover:text-white text-xs font-bold px-2 py-1 cursor-pointer">✕ Cancel</button>
+            </div>
+
+            <!-- Upload & Save Status Alerts -->
+            ${bannerUploadStatusText ? `
+              <div class="bg-blue-950/70 border border-blue-500/40 rounded-lg p-2.5 flex items-center gap-2 text-xs text-blue-200">
+                <span class="animate-spin text-sm">⏳</span>
+                <span class="font-bold">${escapeHtml(bannerUploadStatusText)}</span>
+              </div>
+            ` : ''}
+
+            ${bannerUploadError ? `
+              <div class="bg-rose-950/80 border border-rose-500/50 rounded-lg p-2.5 flex items-start justify-between gap-2 text-xs text-rose-200">
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-rose-400 flex items-center gap-1">
+                    <span>⚠️ Supabase Storage Upload Error</span>
+                  </div>
+                  <div class="font-mono text-[11px] text-rose-300 break-all mt-1">${escapeHtml(bannerUploadError)}</div>
+                  <p class="text-[10px] text-gray-400 mt-1">Make sure the 'part-photos' storage bucket allows upload under banners/.</p>
+                </div>
+                <button type="button" onclick="bannerUploadError=null;renderAdminAdsManager();" class="text-rose-400 hover:text-white text-xs font-bold px-1.5 py-0.5">✕</button>
+              </div>
+            ` : ''}
+
+            ${bannerSaveError ? `
+              <div class="bg-rose-950/80 border border-rose-500/50 rounded-lg p-2.5 flex items-start justify-between gap-2 text-xs text-rose-200">
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-rose-400 flex items-center gap-1">
+                    <span>⚠️ Supabase Database Error</span>
+                  </div>
+                  <div class="font-mono text-[11px] text-rose-300 break-all mt-1">${escapeHtml(bannerSaveError)}</div>
+                  <p class="text-[10px] text-gray-400 mt-1">Run the provided SQL snippet in Supabase SQL editor to create table 'ad_banners'.</p>
+                </div>
+                <button type="button" onclick="bannerSaveError=null;renderAdminAdsManager();" class="text-rose-400 hover:text-white text-xs font-bold px-1.5 py-0.5">✕</button>
+              </div>
+            ` : ''}
+
+            <!-- Media Pick & Direct URL -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="block text-[11px] font-bold text-gray-300">
+                  Upload Binary File to Supabase Storage (${PHOTO_BUCKET}/banners/)
+                </label>
+                <span class="text-[10px] text-emerald-400 font-bold">16:9 Landscape • Direct Cloud Upload</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button type="button" onclick="document.getElementById('adMediaFileInputImage').click()" ${isUploadingBannerMedia ? 'disabled' : ''} class="w-full py-2.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white text-xs font-extrabold border border-sky-400 shadow-md flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50">
+                    <span>🖼️</span>
+                    <span>Upload Image</span>
+                  </button>
+                  <button type="button" onclick="document.getElementById('adMediaFileInputVideo').click()" ${isUploadingBannerMedia ? 'disabled' : ''} class="w-full py-2.5 px-2 rounded-lg bg-purple-600 hover:bg-purple-500 active:scale-[0.99] text-white text-xs font-extrabold border border-purple-400 shadow-md flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50">
+                    <span>🎥</span>
+                    <span>Upload Video</span>
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button type="button" onclick="setAdFormMediaType('image')" class="py-2 px-2.5 rounded-lg text-xs font-black border transition-all cursor-pointer ${adFormMediaType === 'image' ? 'bg-amber-400 text-gray-950 border-amber-400 shadow-sm' : 'bg-white/5 text-gray-300 border-white/10 hover:bg-white/10'}">
+                    Image Mode
+                  </button>
+                  <button type="button" onclick="setAdFormMediaType('video')" class="py-2 px-2.5 rounded-lg text-xs font-black border transition-all cursor-pointer ${adFormMediaType === 'video' ? 'bg-amber-400 text-gray-950 border-amber-400 shadow-sm' : 'bg-white/5 text-gray-300 border-white/10 hover:bg-white/10'}">
+                    Video Mode
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex gap-2">
+                <input id="adMediaUrlInput" type="url" placeholder="Or paste Supabase / CDN public URL..." value="${escapeHtml(adFormMediaUrl || '')}" class="flex-1 bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400" />
+                <button type="button" onclick="applyAdFormUrl()" class="bg-white/10 hover:bg-white/20 active:scale-95 text-white text-xs font-bold px-3 py-1.5 rounded-lg border border-white/20 cursor-pointer">Apply URL</button>
+              </div>
+            </div>
+
+            <!-- 16:9 Live Preview Box -->
+            <div>
+              <div class="flex items-center justify-between text-[11px] font-bold text-gray-300 mb-1">
+                <span>16:9 Aspect Preview</span>
+                ${adFormMediaDuration > 0 ? `<span class="text-amber-400">⏱️ ${adFormMediaDuration}s (Limit 60s)</span>` : ''}
+              </div>
+              <div class="w-full aspect-video max-h-[175px] bg-black rounded-lg border border-white/15 overflow-hidden relative flex items-center justify-center">
+                ${adFormMediaUrl ? (
+                  adFormMediaType === 'video'
+                    ? `<video src="${escapeHtml(adFormMediaUrl)}" class="w-full h-full object-cover" autoplay muted loop playsinline></video>`
+                    : `<img src="${escapeHtml(adFormMediaUrl)}" class="w-full h-full object-cover" />`
+                ) : `
+                  <div class="text-gray-400 text-xs flex flex-col items-center gap-1.5 py-6">
+                    <span class="text-2xl">${adFormMediaType === 'video' ? '🎥' : '🖼️'}</span>
+                    <span class="font-medium">No ${adFormMediaType} chosen yet</span>
+                  </div>
+                `}
+              </div>
+            </div>
+
+            <!-- Show Promo Banner Style (ON / OFF) Toggle Switch -->
+            <div class="bg-black/40 border border-white/10 rounded-xl p-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-white flex items-center gap-2">
+                    <span>🎨 Show Promo Banner Style</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded font-black ${adFormShowPromoBanner ? 'bg-amber-400 text-gray-950' : 'bg-white/10 text-gray-400'}">
+                      ${adFormShowPromoBanner ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <p class="text-[10px] text-gray-400 mt-0.5">
+                    ${adFormShowPromoBanner
+                      ? 'Displays bold White+Yellow headline and bright yellow ribbon tagline overlay'
+                      : 'Clean & unobstructed media without text overlays (default for clean videos/images)'}
+                  </p>
+                </div>
+                <button type="button" 
+                        onclick="toggleAdFormPromoBanner()" 
+                        class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${adFormShowPromoBanner ? 'bg-amber-400' : 'bg-gray-700'}" 
+                        role="switch" 
+                        aria-checked="${adFormShowPromoBanner}">
+                  <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${adFormShowPromoBanner ? 'translate-x-5' : 'translate-x-0'}"></span>
+                </button>
+              </div>
+
+              ${adFormShowPromoBanner ? `
+                <div class="mt-3 pt-3 border-t border-white/10 space-y-2.5">
+                  <!-- Headline (White + Yellow) -->
+                  <div>
+                    <label class="block text-[11px] font-bold text-gray-300 mb-1">
+                      Headline (White + Yellow) <span class="text-amber-400">*</span>
+                    </label>
+                    <input id="adHeadlineInput" 
+                           type="text" 
+                           maxlength="90" 
+                           placeholder="e.g. MEGA SAVINGS // CLUTCH &amp; CHAIN KITS" 
+                           value="${escapeHtml(adFormHeadline || '')}"
+                           class="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400 font-semibold" />
+                    <p class="text-[9px] text-gray-400 mt-1">Tip: Use <span class="text-amber-400 font-mono">//</span> or <span class="text-amber-400 font-mono">:</span> to separate White text from Yellow text.</p>
+                  </div>
+
+                  <!-- Yellow Ribbon Tagline -->
+                  <div>
+                    <label class="block text-[11px] font-bold text-gray-300 mb-1">
+                      Yellow Ribbon Tagline <span class="text-amber-400">*</span>
+                    </label>
+                    <input id="adTaglineInput" 
+                           type="text" 
+                           maxlength="100" 
+                           placeholder="e.g. Bike parts ke liye kahi mat jao, Ghumo par aao" 
+                           value="${escapeHtml(adFormTagline || '')}"
+                           class="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400 font-semibold" />
+                  </div>
+                </div>
+              ` : `
+                <div class="mt-2 text-[10px] text-gray-400 flex items-center gap-1.5">
+                  <span class="text-emerald-400 font-bold">✓</span>
+                  <span>Slide will render 100% clean and unobstructed with zero overlays.</span>
+                </div>
+              `}
+            </div>
+
+            <!-- Linked Product -->
+            <div>
+              <label class="block text-[11px] font-bold text-gray-300 mb-1">Link to Store Product (Optional)</label>
+              <select id="adLinkedProductSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400">
+                ${productOptions}
+              </select>
+            </div>
+
+            <!-- Status Checkbox -->
+            <label class="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-gray-200 select-none">
+              <input id="adActiveCheck" type="checkbox" ${adFormActive ? 'checked' : ''} class="w-4 h-4 rounded text-amber-400 focus:ring-amber-400 bg-black/60 border-white/20" />
+              <span>Make LIVE on Homepage Immediately</span>
+            </label>
+
+            <!-- Buttons -->
+            <div class="flex items-center gap-2 pt-1">
+              <button type="button" onclick="submitNewAd(event)" ${isUploadingBannerMedia || isSavingBanner ? 'disabled' : ''} class="flex-1 py-2 px-3 rounded-lg ${isUploadingBannerMedia || isSavingBanner ? 'opacity-60 cursor-not-allowed bg-gray-700 text-gray-300' : (editingAdId ? 'bg-blue-600 hover:bg-blue-500 text-white' : 'bg-amber-400 hover:bg-amber-300 text-gray-950')} active:scale-[0.99] text-xs font-extrabold shadow-md flex items-center justify-center gap-1.5 cursor-pointer">
+                ${isSavingBanner ? '⏳ Saving to Supabase...' : (isUploadingBannerMedia ? '⏳ Uploading Media...' : (editingAdId ? '💾 Save Changes' : '💾 Save Ad to Supabase'))}
+              </button>
+              <button type="button" onclick="toggleAddAdForm(false)" class="py-2 px-3 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-bold border border-white/15 cursor-pointer">
+                Cancel
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      let adsListHtml = "";
+      if (storeAds.length === 0) {
+        adsListHtml = `
+          <div class="text-center py-8 text-gray-400 text-xs bg-[#17181c] rounded-xl border border-white/5 space-y-2">
+            <span class="text-3xl block">📢</span>
+            <p class="font-medium text-gray-300">No promo ads added yet.</p>
+            <p class="text-[11px] text-gray-400">Click "+ Add New 16:9 Ad" above to upload an image banner or video ad to Supabase.</p>
+          </div>
+        `;
+      } else {
+        adsListHtml = storeAds.map((ad, idx) => {
+          let linkedLabel = "General Store Offer";
+          if (ad.productId && Array.isArray(items)) {
+            const p = items.find(item => item.id === ad.productId);
+            if (p) linkedLabel = `${p.code || '#' + p.id} - ${p.name}`;
+          }
+          const isPendingDelete = pendingDeleteAdId === ad.id;
+
+          return `
+            <div class="flex flex-col sm:flex-row gap-3 bg-[#17181c] border border-white/10 rounded-xl p-3 shadow-md">
+              <div class="aspect-video w-full sm:w-40 max-h-[110px] rounded-lg overflow-hidden bg-black relative flex-shrink-0 border border-white/10">
+                ${ad.type === 'video' ? `
+                  <video src="${escapeHtml(ad.mediaUrl)}" class="w-full h-full object-cover" muted></video>
+                  <span class="absolute top-1.5 left-1.5 bg-black/75 backdrop-blur-md text-amber-400 font-extrabold text-[9px] px-1.5 py-0.5 rounded border border-white/20">🎥 VIDEO</span>
+                ` : `
+                  <img src="${escapeHtml(ad.mediaUrl)}" alt="${escapeHtml(ad.headline)}" class="w-full h-full object-cover" onerror="this.src='https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80'" />
+                  <span class="absolute top-1.5 left-1.5 bg-black/75 backdrop-blur-md text-sky-400 font-extrabold text-[9px] px-1.5 py-0.5 rounded border border-white/20">🖼️ IMAGE</span>
+                `}
+                <span class="absolute bottom-1.5 right-1.5 ${ad.showPromoBanner ? 'bg-amber-400 text-gray-950' : 'bg-black/75 text-gray-300'} font-black text-[8px] px-1.5 py-0.5 rounded border border-white/20 backdrop-blur-md">
+                  ${ad.showPromoBanner ? 'PROMO BANNER' : 'CLEAN'}
+                </span>
+              </div>
+
+              <div class="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                <div>
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <p class="text-white text-xs sm:text-sm font-extrabold truncate">${escapeHtml(ad.headline || (ad.type === 'video' ? 'Video Ad' : 'Image Ad'))}</p>
+                      ${ad.showPromoBanner ? `
+                        <span class="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[9px] font-black px-1.5 py-0.5 rounded shrink-0">🎨 PROMO</span>
+                      ` : `
+                        <span class="bg-blue-400/20 text-blue-300 border border-blue-400/30 text-[9px] font-black px-1.5 py-0.5 rounded shrink-0">✨ CLEAN</span>
+                      `}
+                    </div>
+                    ${ad.active ? `
+                      <span class="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-black px-2 py-0.5 rounded-full flex-shrink-0">🟢 LIVE</span>
+                    ` : `
+                      <span class="bg-gray-500/20 text-gray-400 border border-gray-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0">⚪ OFF</span>
+                    `}
+                  </div>
+                  ${ad.tagline ? `
+                    <p class="text-[10px] text-amber-300/80 italic mt-0.5 truncate">"${escapeHtml(ad.tagline)}"</p>
+                  ` : ''}
+                  <p class="text-[11px] text-gray-400 mt-0.5 flex items-center gap-1">
+                    <span class="text-amber-400">🔗</span>
+                    <span class="truncate">${escapeHtml(linkedLabel)}</span>
+                  </p>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-1 border-t border-white/5 flex-wrap">
+                  <div class="flex items-center gap-1">
+                    <button type="button" onclick="moveAd('${ad.id}', -1)" title="Move Up" class="w-6 h-6 rounded bg-white/5 hover:bg-white/10 active:scale-95 text-white text-[10px] font-bold border border-white/10 flex items-center justify-center cursor-pointer">▲</button>
+                    <button type="button" onclick="moveAd('${ad.id}', 1)" title="Move Down" class="w-6 h-6 rounded bg-white/5 hover:bg-white/10 active:scale-95 text-white text-[10px] font-bold border border-white/10 flex items-center justify-center cursor-pointer">▼</button>
+                    <span class="text-[10px] text-gray-400 ml-1">#${idx + 1}</span>
+                  </div>
+
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" onclick="startEditingAd('${ad.id}')" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3 py-1.5 rounded-lg shadow-sm font-bold flex items-center gap-1 cursor-pointer">
+                      ✏️ Edit
+                    </button>
+                    <button type="button" onclick="toggleAdPromoBannerStyle('${ad.id}')" title="Toggle Promo Banner Style" class="text-[10px] font-bold px-2 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-gray-300 cursor-pointer">
+                      ${ad.showPromoBanner ? "Switch to Clean ✨" : "Make Promo 🎨"}
+                    </button>
+                    <button type="button" onclick="toggleAdStatus('${ad.id}')" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition-all cursor-pointer ${ad.active ? 'bg-white/5 text-gray-300 border-white/15 hover:bg-white/10' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/30'}">
+                      ${ad.active ? "Pause" : "Make LIVE"}
+                    </button>
+                    ${isPendingDelete ? `
+                      <button type="button" onclick="deleteAd('${ad.id}', true)" title="Confirm Delete" class="bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-md cursor-pointer animate-pulse">
+                        ⚠️ Confirm Delete?
+                      </button>
+                      <button type="button" onclick="cancelDeleteAd()" title="Cancel" class="bg-white/10 hover:bg-white/20 text-gray-300 text-xs px-2 py-1.5 rounded-lg font-bold cursor-pointer">
+                        ✕
+                      </button>
+                    ` : `
+                      <button type="button" onclick="deleteAd('${ad.id}')" title="Delete Ad" class="bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs px-2.5 py-1.5 rounded-lg font-bold flex items-center gap-1 cursor-pointer">
+                        🗑️ Delete
+                      </button>
+                    `}
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      container.innerHTML = `
+        <div class="space-y-3">
+          <!-- Top Manager Header -->
+          <div class="bg-[#17181c] border border-white/10 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-md">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm font-extrabold text-white">📢 16:9 Ads &amp; Offers Manager</h2>
+                <span class="bg-amber-400/20 text-amber-400 border border-amber-400/30 text-[10px] font-black px-2 py-0.5 rounded-full">
+                  ${activeCount} LIVE / ${storeAds.length} Total
+                </span>
+              </div>
+              <p class="text-[11px] text-gray-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                <span class="text-emerald-400 font-bold">☁️ Supabase Cloud Synced</span>
+                <span>• Table: <code class="text-amber-400 text-[10px] font-mono">ad_banners</code></span>
+                <span>• Storage: <code class="text-sky-400 text-[10px] font-mono">${PHOTO_BUCKET}/banners/</code></span>
+              </p>
+              ${bannerSupabaseStatus ? `
+                <p class="text-[10px] text-amber-400 mt-1">⚠️ Note: ${escapeHtml(bannerSupabaseStatus)}</p>
+              ` : ''}
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="fetchStoreAdsFromSupabase(true)" class="bg-white/10 hover:bg-white/15 text-white font-bold text-xs px-3 py-2 rounded-lg border border-white/15 flex items-center gap-1 cursor-pointer">
+                <span>↻</span>
+                <span>Refresh Cloud</span>
+              </button>
+              ${!isAdAddFormOpen ? `
+                <button type="button" onclick="toggleAddAdForm(true)" class="bg-amber-400 hover:bg-amber-300 active:scale-95 text-gray-950 font-black text-xs px-3.5 py-2 rounded-lg shadow-md flex items-center justify-center gap-1.5 cursor-pointer">
+                  <span>+ Add New 16:9 Ad</span>
+                </button>
+              ` : ''}
+            </div>
+          </div>
+
+          ${formHtml}
+
+          <!-- Existing Ads List -->
+          <div class="space-y-2">
+            <h3 class="text-xs font-bold text-gray-300 px-1">Configured Ads &amp; Banners</h3>
+            ${adsListHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    function preserveAdFormState() {
+      const headlineInput = document.getElementById("adHeadlineInput");
+      const taglineInput = document.getElementById("adTaglineInput");
+      const prodSelect = document.getElementById("adLinkedProductSelect");
+      const activeCheck = document.getElementById("adActiveCheck");
+      if (headlineInput) adFormHeadline = headlineInput.value;
+      if (taglineInput) adFormTagline = taglineInput.value;
+      if (prodSelect) {
+        const val = prodSelect.value;
+        adFormLinkedProductId = val ? parseInt(val, 10) : null;
+      }
+      if (activeCheck) adFormActive = activeCheck.checked;
+    }
+
+    function toggleAddAdForm(open) {
+      isAdAddFormOpen = (open !== undefined) ? open : !isAdAddFormOpen;
+      if (!isAdAddFormOpen) {
+        editingAdId = null;
+      }
+      if (isAdAddFormOpen && !editingAdId) {
+        adFormMediaType = "image";
+        adFormMediaUrl = "";
+        adFormMediaDuration = 0;
+        adFormShowPromoBanner = false;
+        adFormHeadline = "";
+        adFormTagline = "";
+        adFormLinkedProductId = null;
+        adFormActive = true;
+      }
+      bannerUploadError = null;
+      bannerSaveError = null;
+      bannerUploadStatusText = "";
+      renderAdminAdsManager();
+    }
+
+    function startEditingAd(adId) {
+      const ad = storeAds.find(a => a.id === adId);
+      if (!ad) {
+        showToast("Ad not found", 1800, true);
+        return;
+      }
+      editingAdId = ad.id;
+      isAdAddFormOpen = true;
+      adFormMediaType = ad.type || "image";
+      adFormMediaUrl = ad.mediaUrl || "";
+      adFormMediaDuration = 0;
+      adFormShowPromoBanner = Boolean(ad.showPromoBanner);
+      adFormHeadline = ad.headline || "";
+      adFormTagline = ad.tagline || "";
+      adFormLinkedProductId = ad.productId || null;
+      adFormActive = ad.active !== false;
+      bannerUploadError = null;
+      bannerSaveError = null;
+      bannerUploadStatusText = "";
+
+      renderAdminAdsManager();
+
+      setTimeout(() => {
+        const form = document.getElementById("adminAdEditorCard");
+        if (form) {
+          form.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }, 50);
+    }
+
+    function toggleAdFormPromoBanner() {
+      preserveAdFormState();
+      adFormShowPromoBanner = !adFormShowPromoBanner;
+      renderAdminAdsManager();
+    }
+
+    function setAdFormMediaType(type) {
+      preserveAdFormState();
+      adFormMediaType = type;
+      renderAdminAdsManager();
+    }
+
+    function applyAdFormUrl() {
+      const input = document.getElementById("adMediaUrlInput");
+      if (!input || !input.value.trim()) {
+        showToast("Please enter an image or video URL", 2000, true);
+        return;
+      }
+      preserveAdFormState();
+      adFormMediaUrl = input.value.trim();
+      renderAdminAdsManager();
+      showToast("Media URL applied ✅", 1600);
+    }
+
+    async function handleAdMediaFilePicked(event, type) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+
+      preserveAdFormState();
+      try {
+        await uploadBannerMediaFileToSupabase(file);
+      } catch (e) {
+        console.error("Banner media upload error:", e);
+      } finally {
+        if (event.target) event.target.value = "";
+      }
+    }
+
+    async function handleAdReplaceMediaPicked(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+
+      preserveAdFormState();
+      try {
+        await uploadBannerMediaFileToSupabase(file);
+      } catch (e) {
+        console.error("Banner media replace upload error:", e);
+      } finally {
+        if (event.target) event.target.value = "";
+      }
+    }
+
+    async function submitNewAd(event) {
+      if (event) event.preventDefault();
+      const headlineInput = document.getElementById("adHeadlineInput");
+      const taglineInput = document.getElementById("adTaglineInput");
+      const headline = headlineInput ? headlineInput.value.trim() : adFormHeadline.trim();
+      const tagline = taglineInput ? taglineInput.value.trim() : adFormTagline.trim();
+
+      if (adFormShowPromoBanner && !headline) {
+        showToast("Please enter an Offer Headline for Promo Banner", 2200, true);
+        return;
+      }
+      if (!adFormMediaUrl) {
+        showToast("Please choose or upload an Image or Video for the ad", 2200, true);
+        return;
+      }
+      if (isUploadingBannerMedia) {
+        showToast("Please wait for media upload to finish before saving", 2200, true);
+        return;
+      }
+
+      const prodSelect = document.getElementById("adLinkedProductSelect");
+      const prodIdVal = prodSelect ? prodSelect.value : "";
+      const productId = prodIdVal ? parseInt(prodIdVal, 10) : null;
+
+      const activeCheck = document.getElementById("adActiveCheck");
+      const active = activeCheck ? activeCheck.checked : true;
+
+      isSavingBanner = true;
+      bannerSaveError = null;
+      renderAdminAdsManager();
+
+      const adTitle = headline || (adFormMediaType === 'video' ? 'Store Video Offer' : 'Store Banner Offer');
+      const sortOrder = editingAdId 
+        ? ((storeAds.find(a => a.id === editingAdId) || {}).order ?? 0)
+        : storeAds.length;
+
+      const payload = {
+        title: adTitle,
+        media_url: adFormMediaUrl,
+        media_type: adFormMediaType,
+        sort_order: sortOrder,
+        is_active: active,
+        headline: headline || adTitle,
+        tagline: tagline || "",
+        show_promo_banner: Boolean(adFormShowPromoBanner),
+        linked_product_id: isNaN(productId) ? null : productId,
+        updated_at: new Date().toISOString()
+      };
+
+      let cloudSuccess = false;
+      let cloudId = editingAdId;
+
+      if (sb) {
+        try {
+          if (editingAdId) {
+            const { data, error } = await sb.from("ad_banners").update(payload).eq("id", editingAdId).select();
+            if (error) {
+              bannerSaveError = error.message || String(error);
+              console.warn("Supabase ad_banners update error:", error);
+              showToast(`Supabase: ${bannerSaveError}`, 4000, true);
+            } else {
+              cloudSuccess = true;
+              if (data && data[0] && data[0].id) cloudId = data[0].id;
+            }
+          } else {
+            const insertPayload = {
+              ...payload,
+              created_at: new Date().toISOString()
+            };
+            const { data, error } = await sb.from("ad_banners").insert([insertPayload]).select();
+            if (error) {
+              bannerSaveError = error.message || String(error);
+              console.warn("Supabase ad_banners insert error:", error);
+              showToast(`Supabase: ${bannerSaveError}`, 4000, true);
+            } else {
+              cloudSuccess = true;
+              if (data && data[0] && data[0].id) cloudId = data[0].id;
+            }
+          }
+        } catch (err) {
+          bannerSaveError = err.message || String(err);
+          console.warn("Supabase ad_banners exception:", err);
+          showToast(`Supabase Error: ${bannerSaveError}`, 4000, true);
+        }
+      }
+
+      const finalAdObj = {
+        id: cloudId || editingAdId || ("ad_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6)),
+        type: adFormMediaType,
+        mediaUrl: adFormMediaUrl,
+        headline: headline || adTitle,
+        tagline: tagline || "",
+        showPromoBanner: Boolean(adFormShowPromoBanner),
+        productId: isNaN(productId) ? null : productId,
+        active: active,
+        order: sortOrder,
+        updatedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString()
+      };
+
+      if (editingAdId) {
+        const adIndex = storeAds.findIndex(a => a.id === editingAdId);
+        if (adIndex !== -1) {
+          storeAds[adIndex] = { ...storeAds[adIndex], ...finalAdObj };
+        }
+      } else {
+        storeAds.unshift(finalAdObj);
+      }
+
+      await saveStoreAds(storeAds);
+      isSavingBanner = false;
+
+      if (cloudSuccess) {
+        showToast("Ad saved & synced with Supabase! ⚡", 2000);
+      } else if (!bannerSaveError) {
+        showToast("Ad saved successfully! ⚡", 2000);
+      }
+
+      editingAdId = null;
+      isAdAddFormOpen = false;
+      adFormMediaUrl = "";
+      adFormMediaDuration = 0;
+      adFormShowPromoBanner = false;
+      adFormHeadline = "";
+      adFormTagline = "";
+      adFormLinkedProductId = null;
+      adFormActive = true;
+
+      renderAdminAdsManager();
+      renderHomeAdCarousel();
+    }
+
+    async function toggleAdStatus(adId) {
+      const ad = storeAds.find(a => a.id === adId);
+      if (!ad) return;
+      ad.active = !ad.active;
+      await saveStoreAds(storeAds);
+      showToast(ad.active ? "Ad is now LIVE on homepage 🟢" : "Ad paused (OFF) ⚪", 1800);
+      renderAdminAdsManager();
+      renderHomeAdCarousel();
+
+      if (sb) {
+        try {
+          const { error } = await sb.from("ad_banners").update({
+            is_active: ad.active,
+            updated_at: new Date().toISOString()
+          }).eq("id", adId);
+          if (error) console.warn("Supabase toggleAdStatus error:", error);
+        } catch (e) {
+          console.warn("Supabase toggleAdStatus err:", e);
+        }
+      }
+    }
+
+    async function toggleAdPromoBannerStyle(adId) {
+      const ad = storeAds.find(a => a.id === adId);
+      if (!ad) return;
+      ad.showPromoBanner = !ad.showPromoBanner;
+      if (ad.showPromoBanner) {
+        if (!ad.headline) ad.headline = "PREMIUM SPARES // BEST WHOLESALE PRICE";
+        if (!ad.tagline) ad.tagline = "Bike parts ke liye kahi mat jao, Ghumo par aao";
+      }
+      await saveStoreAds(storeAds);
+      showToast(ad.showPromoBanner ? "Promo banner overlay ENABLED ✨" : "Clean ad mode (no text) 🧼", 1800);
+      renderAdminAdsManager();
+      renderHomeAdCarousel();
+
+      if (sb) {
+        try {
+          await sb.from("ad_banners").update({
+            show_promo_banner: ad.showPromoBanner,
+            headline: ad.headline,
+            tagline: ad.tagline,
+            updated_at: new Date().toISOString()
+          }).eq("id", adId);
+        } catch (e) {}
+      }
+    }
+
+    async function deleteAd(adId, force = false) {
+      if (!adId) return;
+      if (!force && pendingDeleteAdId !== adId) {
+        pendingDeleteAdId = adId;
+        renderAdminAdsManager();
+        return;
+      }
+
+      pendingDeleteAdId = null;
+      if (editingAdId === adId) {
+        editingAdId = null;
+        isAdAddFormOpen = false;
+      }
+      const targetAd = storeAds.find(a => a.id === adId);
+      storeAds = (storeAds || []).filter(a => a.id !== adId);
+      await saveStoreAds(storeAds);
+      showToast("Ad permanently deleted 🗑️", 1800);
+      renderAdminAdsManager();
+      renderHomeAdCarousel();
+
+      if (sb) {
+        try {
+          await sb.from("ad_banners").delete().eq("id", adId);
+          if (targetAd && targetAd.mediaUrl && targetAd.mediaUrl.includes("/banners/")) {
+            try {
+              const urlParts = targetAd.mediaUrl.split("/banners/");
+              if (urlParts[1]) {
+                const storagePath = `banners/${urlParts[1].split("?")[0]}`;
+                await sb.storage.from(PHOTO_BUCKET).remove([storagePath]);
+              }
+            } catch (err) {}
+          }
+        } catch (e) {
+          console.warn("Supabase deleteAd err:", e);
+        }
+      }
+    }
+
+    function cancelDeleteAd() {
+      pendingDeleteAdId = null;
+      renderAdminAdsManager();
+    }
+
+    async function moveAd(adId, direction) {
+      const idx = storeAds.findIndex(a => a.id === adId);
+      if (idx === -1) return;
+      const targetIdx = idx + direction;
+      if (targetIdx < 0 || targetIdx >= storeAds.length) return;
+      const temp = storeAds[idx];
+      storeAds[idx] = storeAds[targetIdx];
+      storeAds[targetIdx] = temp;
+
+      storeAds.forEach((ad, i) => { ad.order = i; });
+      await saveStoreAds(storeAds);
+      renderAdminAdsManager();
+      renderHomeAdCarousel();
+
+      if (sb) {
+        try {
+          await Promise.all([
+            sb.from("ad_banners").update({ sort_order: storeAds[idx].order }).eq("id", storeAds[idx].id),
+            sb.from("ad_banners").update({ sort_order: storeAds[targetIdx].order }).eq("id", storeAds[targetIdx].id)
+          ]);
+        } catch (e) {}
+      }
+    }
+
+    // Initialize ads & fetch from Supabase
+    loadStoreAds();
+    if (typeof isAdmin === "undefined" || !isAdmin) {
+      renderHomeAdCarousel();
+    }
+    fetchStoreAdsFromSupabase();
+
+    // Global window exports
+    window.renderHomeAdCarousel = renderHomeAdCarousel;
+    window.renderAdminAdsManager = renderAdminAdsManager;
+    window.toggleAddAdForm = toggleAddAdForm;
+    window.startEditingAd = startEditingAd;
+    window.toggleAdFormPromoBanner = toggleAdFormPromoBanner;
+    window.toggleAdPromoBannerStyle = toggleAdPromoBannerStyle;
+    window.goToAdSlide = goToAdSlide;
+    window.setAdFormMediaType = setAdFormMediaType;
+    window.applyAdFormUrl = applyAdFormUrl;
+    window.handleAdMediaFilePicked = handleAdMediaFilePicked;
+    window.handleAdReplaceMediaPicked = handleAdReplaceMediaPicked;
+    window.submitNewAd = submitNewAd;
+    window.toggleAdStatus = toggleAdStatus;
+    window.deleteAd = deleteAd;
+    window.cancelDeleteAd = cancelDeleteAd;
+    window.moveAd = moveAd;
+    window.nextAdSlide = nextAdSlide;
+    window.prevAdSlide = prevAdSlide;
+    window.handleAdTouchStart = handleAdTouchStart;
+    window.handleAdTouchEnd = handleAdTouchEnd;
+    window.toggleAdSound = toggleAdSound;
+    window.handleAdVideoEnded = handleAdVideoEnded;
+    window.handleAdDealClick = handleAdDealClick;
+    window.renderBrandStrip = renderBrandStrip;
+    window.selectBrand = selectBrand;
+    window.viewAllProducts = viewAllProducts;
+    window.handleCustomerNav = handleCustomerNav;
+    window.updateCustomerBottomNav = updateCustomerBottomNav;
+    window.handleCardQtyChange = handleCardQtyChange;
+    window.handleCardAddToCart = handleCardAddToCart;
+    window.toggleWishlist = toggleWishlist;
+    window.handleLightboxSliderInput = handleLightboxSliderInput;
+    window.brandCategories = brandCategories;
+    window.DEFAULT_BRAND_CATEGORIES = DEFAULT_BRAND_CATEGORIES;
+    window.loadBrandCategoriesFromSupabase = loadBrandCategoriesFromSupabase;
+    window.saveBrandCategoriesCache = saveBrandCategoriesCache;
+    window.getBrandCardSvg = getBrandCardSvg;
+
+    window.openMyOrdersModal = openMyOrdersModal;
+    window.closeMyOrdersModal = closeMyOrdersModal;
+    window.renderMyOrdersList = renderMyOrdersList;
+    window.clearMyOrderHistory = clearMyOrderHistory;
+    window.clearOffersFilter = clearOffersFilter;
+    window.renderOffersBanner = renderOffersBanner;
+    window.hideOffersBanner = hideOffersBanner;
+
+    window.getCustomerProfile = getCustomerProfile;
+    window.saveCustomerProfile = saveCustomerProfile;
+    window.copyCustomerId = copyCustomerId;
+    window.openCustomerProfileModal = openCustomerProfileModal;
+    window.closeCustomerProfileModal = closeCustomerProfileModal;
+    window.handleSaveCustomerProfile = handleSaveCustomerProfile;
+    window.handleSaveCustomerProfileDirect = handleSaveCustomerProfileDirect;
+    window.openProfileSubView = openProfileSubView;
+    window.openProfileAddressEdit = openProfileAddressEdit;
+    window.backToProfileMain = backToProfileMain;
+    window.toggleEditProfileName = toggleEditProfileName;
+    window.saveProfileNameInline = saveProfileNameInline;
+    window.handleProfileAvatarUpload = handleProfileAvatarUpload;
+    window.renderProfileOrders = renderProfileOrders;
+    window.sendProfileChatInquiry = sendProfileChatInquiry;
+    window.toggleEditProfileAddress = toggleEditProfileAddress;
+    window.saveProfileAddressFromSubPanel = saveProfileAddressFromSubPanel;
+    window.toggleProfilePolicyBox = toggleProfilePolicyBox;
+    window.handleProfileResetCache = handleProfileResetCache;
+    window.handleProfileWishlistClick = handleProfileWishlistClick;
+    window.setView = setView;
+    window.downloadRateListPdf = downloadRateListPdf;
+
+    // Initialize Unique Customer ID on boot
+    getCustomerProfile();
+
+    // Load Brand Categories on boot
+    loadBrandCategoriesFromSupabase();

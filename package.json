@@ -7,5 +7,9 @@
     "start": "node server.mjs",
     "build": "node -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});['index.html','data.js','app.js','admin.js'].forEach(f=>fs.copyFileSync(f,'dist/'+f));\"",
     "lint": "node -e \"const fs=require('fs');['data.js','app.js','admin.js'].forEach(f=>new Function(fs.readFileSync(f,'utf8')));\""
+  },
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9"
   }
 }

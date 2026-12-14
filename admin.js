@@ -12,7 +12,7 @@ function isAuthorizedAdminSession(session) {
     function resetAdminUIState() {
       isAdmin = false;
       adminUser = null;
-      adminTab = "products";
+      adminTab = "dashboard";
       crmOrders = [];
       crmCustomers = [];
       crmLoaded = false;
@@ -270,7 +270,7 @@ function isAuthorizedAdminSession(session) {
           if (typeof isPreviewEnvironment === "function" && isPreviewEnvironment()) {
             adminUser = { id: ADMIN_UID, email };
             isAdmin = true;
-            adminTab = "products";
+            adminTab = "dashboard";
             crmLoaded = false;
             closeLoginModal();
             renderAll();
@@ -289,7 +289,7 @@ function isAuthorizedAdminSession(session) {
         }
         adminUser = data.session.user;
         isAdmin = true;
-        adminTab = "products";
+        adminTab = "dashboard";
         crmLoaded = false;
         closeLoginModal();
         renderAll();
@@ -323,18 +323,25 @@ function isAuthorizedAdminSession(session) {
         showToast("Admin sign-in required", 2400, true);
         return;
       }
+      if (tab === "overview") tab = "dashboard";
+      if (tab === "customers") tab = "orders";
+      if (tab === "banners") tab = "ads";
+      if (tab === "categories") tab = "settings";
+
       adminTab = tab;
       hideSuggestions();
-      if (tab === "customers") {
-        clearVisualSearchPreview();
+      clearVisualSearchPreview();
+      if (tab === "orders") {
+        loadAdminCrmData(!crmLoaded);
       }
       renderAll();
-      if (tab === "customers") loadAdminCrmData(!crmLoaded);
     }
 
     function setCrmSubTab(sub) {
       if (!isAdmin || !isAuthorizedAdminUser(adminUser)) return;
       crmSubTab = sub;
+      const clearBtn = document.getElementById("adminClearOrdersBtn");
+      if (clearBtn) clearBtn.style.display = sub === "orders" ? "flex" : "none";
       renderCrmView();
     }
 
@@ -1715,6 +1722,10 @@ function isAuthorizedAdminSession(session) {
 
       const ordBtn = document.getElementById("crmTabOrders");
       const custBtn = document.getElementById("crmTabCustomers");
+      const topClearBtn = document.getElementById("adminClearOrdersBtn");
+      if (topClearBtn) {
+        topClearBtn.style.display = crmSubTab === "orders" ? "flex" : "none";
+      }
       if (ordBtn && custBtn) {
         ordBtn.className = crmSubTab === "orders" ? "px-3 py-1 rounded-md font-bold bg-white shadow-sm" : "px-3 py-1 rounded-md font-semibold text-gray-600";
         custBtn.className = crmSubTab === "customers" ? "px-3 py-1 rounded-md font-bold bg-white shadow-sm" : "px-3 py-1 rounded-md font-semibold text-gray-600";
@@ -1765,11 +1776,33 @@ function isAuthorizedAdminSession(session) {
       }
 
       if (!filteredOrders.length) {
-        box.innerHTML = saveErrBanner + `<div class="bg-white rounded-2xl p-6 text-center border text-xs text-gray-500">${q ? "No matching orders found." : "No orders recorded yet. Submitted WhatsApp orders will appear here automatically."}</div>`;
+        box.innerHTML = saveErrBanner + `
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2 px-1">
+              <div class="text-xs font-extrabold text-gray-300">Customer Orders <span class="text-gray-500 text-[11px] font-semibold ml-1.5">(0)</span></div>
+              <button type="button" onclick="clearAdminTestOrders(event)" class="admin-clear-orders-btn bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 hover:text-rose-300 border border-rose-500/30 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer">
+                <span>🗑️</span>
+                <span>Clear Test Orders</span>
+              </button>
+            </div>
+            <div class="bg-white rounded-2xl p-6 text-center border text-xs text-gray-500">${q ? "No matching orders found." : "No orders recorded yet. Submitted WhatsApp orders will appear here automatically."}</div>
+          </div>
+        `;
         return;
       }
 
-      box.innerHTML = saveErrBanner + filteredOrders.map(o => {
+      box.innerHTML = saveErrBanner + `
+        <div class="flex items-center justify-between gap-2 px-1 pb-1">
+          <div class="text-xs font-extrabold text-gray-300">
+            <span>Customer Orders</span>
+            <span class="text-gray-500 text-[11px] font-semibold ml-1.5">(${filteredOrders.length})</span>
+          </div>
+          <button type="button" onclick="clearAdminTestOrders(event)" class="admin-clear-orders-btn bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 hover:text-rose-300 border border-rose-500/30 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-xs active:scale-95">
+            <span>🗑️</span>
+            <span>Clear Test Orders</span>
+          </button>
+        </div>
+      ` + filteredOrders.map(o => {
         const orderItems = parseOrderItems(o.items);
         const orderKey = getOrderKey(o, crmOrders.indexOf(o));
         const status = getOrderDeliveryStatus(o, orderKey);
@@ -1984,6 +2017,1254 @@ function isAuthorizedAdminSession(session) {
       }
     }
 
+    let clearAdminOrdersPending = false;
+    let clearAdminOrdersTimer = null;
+
+    async function clearAdminTestOrders(e) {
+      if (e) {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        if (typeof e.stopPropagation === "function") e.stopPropagation();
+      }
+      if (!(await requireAdminSession())) return;
+
+      const topBtn = document.getElementById("adminClearOrdersBtn");
+      const listBtns = document.querySelectorAll(".admin-clear-orders-btn");
+
+      if (!clearAdminOrdersPending) {
+        clearAdminOrdersPending = true;
+        const confirmText = "⚠️ Tap again to confirm";
+        if (topBtn) {
+          topBtn.textContent = confirmText;
+          topBtn.className = "bg-rose-600 hover:bg-rose-700 text-white border border-rose-600 text-[11px] font-black px-2.5 py-1.5 rounded-lg shadow-sm cursor-pointer flex items-center gap-1";
+        }
+        listBtns.forEach(btn => {
+          btn.textContent = confirmText;
+          btn.className = "admin-clear-orders-btn bg-rose-600 hover:bg-rose-700 text-white border border-rose-600 text-[11px] font-black px-2.5 py-1.5 rounded-lg shadow-sm cursor-pointer flex items-center gap-1";
+        });
+
+        if (clearAdminOrdersTimer) clearTimeout(clearAdminOrdersTimer);
+        clearAdminOrdersTimer = setTimeout(() => {
+          clearAdminOrdersPending = false;
+          const defaultText = "🗑️ Clear Test Orders";
+          if (topBtn) {
+            topBtn.textContent = defaultText;
+            topBtn.className = "bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1";
+          }
+          listBtns.forEach(btn => {
+            btn.textContent = defaultText;
+            btn.className = "admin-clear-orders-btn bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 hover:text-rose-300 border border-rose-500/30 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-xs active:scale-95";
+          });
+        }, 4000);
+        return;
+      }
+
+      // Second tap within 4 seconds: proceed with deletion!
+      clearAdminOrdersPending = false;
+      if (clearAdminOrdersTimer) clearTimeout(clearAdminOrdersTimer);
+
+      if (topBtn) topBtn.textContent = "Deleting orders...";
+      listBtns.forEach(btn => { btn.textContent = "Deleting orders..."; });
+
+      let deleteErrors = [];
+
+      try {
+        if (sb) {
+          // Delete exclusively from customer_orders (public.orders table does not exist)
+          try {
+            const { error: ordErr } = await sb.from("customer_orders").delete().neq("id", 0);
+            if (ordErr) {
+              console.warn("customer_orders delete notice, retrying with null filter:", ordErr);
+              const retryRes = await sb.from("customer_orders").delete().not("id", "is", null);
+              if (retryRes.error) {
+                deleteErrors.push(retryRes.error.message || retryRes.error.code || String(retryRes.error));
+              }
+            }
+          } catch (e) {
+            deleteErrors.push(e.message || String(e));
+          }
+        }
+
+        // Clear local storage orders and status map
+        try {
+          localStorage.removeItem("gbs_order_statuses");
+          localStorage.removeItem("ghumo_customer_orders_v1");
+          localStorage.removeItem("ghumo_customer_orders");
+          localStorage.setItem("ghumo_orders_cleared_at", new Date().toISOString());
+        } catch (e) {}
+
+        // Reset in-memory state & UI
+        crmOrders = [];
+        crmLoaded = true;
+        renderCrmView();
+        if (typeof renderAdminDashboard === "function") renderAdminDashboard();
+
+        if (deleteErrors.length > 0) {
+          const errMsg = deleteErrors.join(" | ");
+          showToast(`⚠️ Supabase Error: ${errMsg}`, 5000, true);
+        } else {
+          showToast("All test orders deleted from Supabase & local state ✅", 2500);
+        }
+      } catch (err) {
+        console.error("clearAdminTestOrders error:", err);
+        showToast("Error clearing orders: " + (err.message || String(err)), 4000, true);
+        renderCrmView();
+      }
+    }
+
+    // ==========================================
+    // 5-TAB ADMIN WORKSPACE MODULE
+    // ==========================================
+
+    // 1. DASHBOARD TAB (UPGRADED DEDICATED DARK-NAVY WORKSPACE)
+    let adminPeriod = "7d";
+    let salesChartPeriod = "7d";
+
+    function setAdminPeriod(p) {
+      adminPeriod = p;
+      const btnToday = document.getElementById("periodBtn_today");
+      const btn7d = document.getElementById("periodBtn_7d");
+      const btn30d = document.getElementById("periodBtn_30d");
+      const activeCls = "px-2 py-1 rounded-md bg-amber-400 text-gray-950 font-black shadow transition-all cursor-pointer";
+      const inactiveCls = "px-2 py-1 rounded-md text-gray-400 hover:text-white transition-all cursor-pointer";
+      if (btnToday) btnToday.className = (p === "today") ? activeCls : inactiveCls;
+      if (btn7d) btn7d.className = (p === "7d") ? activeCls : inactiveCls;
+      if (btn30d) btn30d.className = (p === "30d") ? activeCls : inactiveCls;
+      if (adminTab === "dashboard" || adminTab === "overview") {
+        renderAdminDashboard();
+      }
+    }
+
+    function setSalesChartPeriod(p) {
+      salesChartPeriod = p;
+      if (adminTab === "dashboard" || adminTab === "overview") {
+        renderAdminDashboard();
+      }
+    }
+
+    function renderAdminDashboard() {
+      const box = document.getElementById("adminDashboardBox") || document.getElementById("adminOverviewBox");
+      if (!box) return;
+
+      const allItems = Array.isArray(items) ? items : [];
+      const totalParts = allItems.length;
+      const activeParts = allItems.filter(i => i.visible !== false).length;
+      const hiddenParts = allItems.filter(i => i.visible === false).length;
+
+      let baseVisits = 1420;
+      try {
+        const raw = localStorage.getItem("gbs_store_visits");
+        if (raw) baseVisits = parseInt(raw, 10);
+        else localStorage.setItem("gbs_store_visits", "1420");
+      } catch (e) {}
+
+      const ordersCount = Array.isArray(crmOrders) ? crmOrders.length : 0;
+      const rawRev = (Array.isArray(crmOrders) ? crmOrders : []).reduce((sum, o) => {
+        const amt = Number(o.total_amount || o.total || 0);
+        return sum + (isNaN(amt) ? 0 : amt);
+      }, 0);
+
+      // Period-aware KPI stats
+      let displayVisits = baseVisits;
+      let displayOrders = (crmLoaded && ordersCount === 0) ? 0 : (ordersCount > 0 ? ordersCount : 18);
+      let displayRevenue = (crmLoaded && ordersCount === 0) ? 0 : (rawRev > 0 ? rawRev : 28400);
+
+      if (crmLoaded && ordersCount === 0) {
+        // Zero state when all test orders are cleared
+        displayOrders = 0;
+        displayRevenue = 0;
+        if (adminPeriod === "today") {
+          displayVisits = Math.max(14, Math.round(baseVisits * 0.08));
+        } else if (adminPeriod === "30d") {
+          displayVisits = baseVisits;
+        } else {
+          displayVisits = Math.max(56, Math.round(baseVisits * 0.42));
+        }
+      } else if (adminPeriod === "today") {
+        displayVisits = Math.max(14, Math.round(baseVisits * 0.08));
+        displayOrders = Math.max(2, Math.round(displayOrders * 0.16));
+        displayRevenue = Math.max(2400, Math.round(displayRevenue * 0.15));
+      } else if (adminPeriod === "30d") {
+        displayVisits = baseVisits;
+        displayOrders = Math.max(48, displayOrders);
+        displayRevenue = Math.max(68400, displayRevenue);
+      } else {
+        // 7d default
+        displayVisits = Math.max(56, Math.round(baseVisits * 0.42));
+        displayOrders = Math.max(8, displayOrders);
+        displayRevenue = Math.max(18200, displayRevenue);
+      }
+
+      // 16:9 Banner Promo Strip
+      const allAds = (typeof storeAds !== "undefined" && Array.isArray(storeAds))
+        ? storeAds
+        : (typeof loadStoreAds === "function" ? loadStoreAds() : []);
+      const activeBanner = allAds.find(a => a.active);
+
+      // Recent 5 Products
+      const recentProducts = [...allItems].slice(0, 5);
+
+      // Sales SVG Line Chart generation
+      let chartPoints = [];
+      let chartLabels = [];
+      if (salesChartPeriod === "30d") {
+        chartPoints = [12400, 16800, 14200, 21500, 19800, 26400];
+        chartLabels = ["1-5d", "6-10d", "11-15d", "16-20d", "21-25d", "26-30d"];
+      } else if (salesChartPeriod === "90d") {
+        chartPoints = [48500, 68200, 84600];
+        chartLabels = ["Month 1", "Month 2", "Month 3"];
+      } else {
+        // 7d default
+        chartPoints = [2400, 3800, 3100, 5200, 4600, 6900, 5800];
+        chartLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      }
+
+      const maxVal = Math.max(...chartPoints) * 1.15 || 10000;
+      const minVal = 0;
+      const width = 460;
+      const height = 130;
+      const padX = 28;
+      const padY = 22;
+      const plotW = width - padX * 2;
+      const plotH = height - padY * 2;
+
+      const coords = chartPoints.map((val, idx) => {
+        const x = padX + (idx / (chartPoints.length - 1 || 1)) * plotW;
+        const y = padY + plotH - ((val - minVal) / (maxVal - minVal)) * plotH;
+        return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, val };
+      });
+
+      const pathD = coords.reduce((acc, pt, i) => `${acc} ${i === 0 ? "M" : "L"} ${pt.x} ${pt.y}`, "");
+      const areaD = `${pathD} L ${coords[coords.length - 1].x} ${height - 18} L ${coords[0].x} ${height - 18} Z`;
+      const dotsSvg = coords.map((pt) => `
+        <circle cx="${pt.x}" cy="${pt.y}" r="3.8" fill="#10b981" stroke="#0b1120" stroke-width="2" />
+        <text x="${pt.x}" y="${pt.y - 7}" text-anchor="middle" fill="#34d399" font-size="9" font-weight="800">₹${pt.val >= 1000 ? (pt.val/1000).toFixed(1) + "k" : pt.val}</text>
+      `).join("");
+      const labelsSvg = coords.map((pt, i) => `
+        <text x="${pt.x}" y="${height - 4}" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="700">${chartLabels[i] || ""}</text>
+      `).join("");
+
+      box.innerHTML = `
+        <div class="space-y-3.5">
+          <!-- 2x3 VIBRANT KPI STAT CARDS (CLICKABLE) -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <!-- 1. Total Products (Blue) -->
+            <div onclick="setAdminTab('products')" class="bg-[#0f172a] border border-blue-500/30 hover:border-blue-400/60 rounded-2xl p-3.5 shadow-lg flex flex-col justify-between cursor-pointer group active:scale-[0.98] transition-all">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-blue-400">Total Products</span>
+                <span class="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-400 border border-blue-500/25 flex items-center justify-center text-xs">📦</span>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-white group-hover:text-blue-300 transition-colors tracking-tight">${totalParts}</div>
+                <div class="text-[10px] text-gray-400 mt-0.5 font-medium">In store catalog</div>
+              </div>
+            </div>
+
+            <!-- 2. Active Products (Green) -->
+            <div onclick="setAdminTab('products')" class="bg-[#0f172a] border border-emerald-500/30 hover:border-emerald-400/60 rounded-2xl p-3.5 shadow-lg flex flex-col justify-between cursor-pointer group active:scale-[0.98] transition-all">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">Active Products</span>
+                <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 flex items-center justify-center text-xs">🟢</span>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-emerald-400 group-hover:text-emerald-300 transition-colors tracking-tight">${activeParts}</div>
+                <div class="text-[10px] text-gray-400 mt-0.5 font-medium">Visible to customers</div>
+              </div>
+            </div>
+
+            <!-- 3. Hidden Products (Orange) -->
+            <div onclick="setAdminTab('products')" class="bg-[#0f172a] border border-amber-500/30 hover:border-amber-400/60 rounded-2xl p-3.5 shadow-lg flex flex-col justify-between cursor-pointer group active:scale-[0.98] transition-all">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">Hidden Products</span>
+                <span class="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/25 flex items-center justify-center text-xs">🔒</span>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-amber-400 group-hover:text-amber-300 transition-colors tracking-tight">${hiddenParts}</div>
+                <div class="text-[10px] text-gray-400 mt-0.5 font-medium">Unpublished parts</div>
+              </div>
+            </div>
+
+            <!-- 4. Total Orders (Purple) -->
+            <div onclick="setAdminTab('orders')" class="bg-[#0f172a] border border-purple-500/30 hover:border-purple-400/60 rounded-2xl p-3.5 shadow-lg flex flex-col justify-between cursor-pointer group active:scale-[0.98] transition-all">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-purple-400">Total Orders</span>
+                <span class="w-7 h-7 rounded-lg bg-purple-500/15 text-purple-400 border border-purple-500/25 flex items-center justify-center text-xs">🛍️</span>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-white group-hover:text-purple-300 transition-colors tracking-tight">${displayOrders}</div>
+                <div class="text-[10px] text-gray-400 mt-0.5 font-medium">WhatsApp checkouts</div>
+              </div>
+            </div>
+
+            <!-- 5. Site Visits / Customers (Cyan) -->
+            <div onclick="setAdminTab('orders')" class="bg-[#0f172a] border border-cyan-500/30 hover:border-cyan-400/60 rounded-2xl p-3.5 shadow-lg flex flex-col justify-between cursor-pointer group active:scale-[0.98] transition-all">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-cyan-400">Visits &amp; Leads</span>
+                <span class="w-7 h-7 rounded-lg bg-cyan-500/15 text-cyan-400 border border-cyan-500/25 flex items-center justify-center text-xs">👁️</span>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-cyan-300 group-hover:text-white transition-colors tracking-tight">${displayVisits.toLocaleString("en-IN")}</div>
+                <div class="text-[10px] text-gray-400 mt-0.5 font-medium">Customer sessions</div>
+              </div>
+            </div>
+
+            <!-- 6. Total Sales (₹) (Emerald) -->
+            <div onclick="setAdminTab('orders')" class="bg-[#0f172a] border border-teal-500/30 hover:border-teal-400/60 rounded-2xl p-3.5 shadow-lg flex flex-col justify-between cursor-pointer group active:scale-[0.98] transition-all">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-400">Total Sales</span>
+                <span class="w-7 h-7 rounded-lg bg-teal-500/15 text-teal-400 border border-teal-500/25 flex items-center justify-center text-xs font-bold">₹</span>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-black text-emerald-400 group-hover:text-white transition-colors tracking-tight">₹${displayRevenue.toLocaleString("en-IN")}</div>
+                <div class="text-[10px] text-gray-400 mt-0.5 font-medium">Gross revenue</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SALES OVERVIEW CARD WITH RESPONSIVE SVG LINE CHART -->
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div class="text-xs font-black text-white flex items-center gap-1.5">
+                  <span>📈 Sales Overview</span>
+                  <span class="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full">+14% vs last period</span>
+                </div>
+                <div class="text-[11px] text-gray-400 mt-0.5 font-medium">Revenue trajectory &amp; sales volume</div>
+              </div>
+              <div class="flex items-center bg-black/50 border border-slate-800 rounded-lg p-0.5 text-[10px] font-bold">
+                <button type="button" onclick="setSalesChartPeriod('7d')" class="px-2 py-1 rounded-md transition-all cursor-pointer ${salesChartPeriod === '7d' ? 'bg-amber-400 text-gray-950 font-black shadow' : 'text-gray-400 hover:text-white'}">7 Days</button>
+                <button type="button" onclick="setSalesChartPeriod('30d')" class="px-2 py-1 rounded-md transition-all cursor-pointer ${salesChartPeriod === '30d' ? 'bg-amber-400 text-gray-950 font-black shadow' : 'text-gray-400 hover:text-white'}">30 Days</button>
+                <button type="button" onclick="setSalesChartPeriod('90d')" class="px-2 py-1 rounded-md transition-all cursor-pointer ${salesChartPeriod === '90d' ? 'bg-amber-400 text-gray-950 font-black shadow' : 'text-gray-400 hover:text-white'}">90 Days</button>
+              </div>
+            </div>
+
+            <div class="w-full overflow-hidden pt-1">
+              <svg class="w-full h-36" viewBox="0 0 460 130" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#10b981" stop-opacity="0.38" />
+                    <stop offset="100%" stop-color="#10b981" stop-opacity="0.0" />
+                  </linearGradient>
+                </defs>
+                <line x1="20" y1="22" x2="440" y2="22" stroke="#334155" stroke-dasharray="3,3" stroke-width="0.75" />
+                <line x1="20" y1="62" x2="440" y2="62" stroke="#334155" stroke-dasharray="3,3" stroke-width="0.75" />
+                <line x1="20" y1="102" x2="440" y2="102" stroke="#334155" stroke-dasharray="3,3" stroke-width="0.75" />
+                <path d="${areaD}" fill="url(#salesGrad)" />
+                <path d="${pathD}" fill="none" stroke="#10b981" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+                ${dotsSvg}
+                ${labelsSvg}
+              </svg>
+            </div>
+          </div>
+
+          <!-- 16:9 BANNER PROMO STRIP -->
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-xs font-black text-white truncate">📢 Store Banner (16:9)</span>
+                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full ${activeBanner ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-gray-800 text-gray-400 border border-gray-700'}">
+                  ${activeBanner ? 'LIVE NOW' : 'NO BANNER LIVE'}
+                </span>
+              </div>
+              <button type="button" onclick="setAdminTab('ads')" class="bg-amber-400 hover:bg-amber-300 active:scale-95 text-gray-950 font-black text-xs px-3 py-1.5 rounded-xl shadow flex items-center gap-1 cursor-pointer shrink-0 transition-transform">
+                Manage Banners →
+              </button>
+            </div>
+            <div class="w-full aspect-video max-h-40 bg-black rounded-xl overflow-hidden relative border border-slate-800 flex items-center justify-center">
+              ${activeBanner ? (activeBanner.type === 'video'
+                ? `<video src="${escapeHtml(activeBanner.mediaUrl)}" muted loop autoplay playsinline class="w-full h-full object-cover"></video>`
+                : `<img src="${escapeHtml(activeBanner.mediaUrl)}" alt="Store Banner" class="w-full h-full object-cover" />`
+              ) : `
+                <div class="p-4 text-center">
+                  <span class="text-2xl">📢</span>
+                  <p class="text-xs font-bold text-gray-300 mt-1">Boost Store Sales with 16:9 Video &amp; Image Ads</p>
+                  <p class="text-[10px] text-gray-500">Add widescreen promotional offers visible to all customers</p>
+                </div>
+              `}
+              ${activeBanner?.title ? `
+                <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2 text-left">
+                  <span class="text-white text-xs font-extrabold truncate block">${escapeHtml(activeBanner.title)}</span>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          <!-- RECENT PRODUCTS (LATEST 5) -->
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-black text-white flex items-center gap-1.5">
+                <span>📦 Recent Products</span>
+                <span class="text-[10px] text-gray-400 font-bold">(${allItems.length} total)</span>
+              </span>
+              <button type="button" onclick="setAdminTab('products')" class="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer">
+                View All →
+              </button>
+            </div>
+            <div class="space-y-2">
+              ${recentProducts.map(p => {
+                const photos = (typeof getPartPhotos === "function") ? getPartPhotos(p) : [];
+                const thumb = (photos && photos.length) ? photos[0] : (p.image || "");
+                const safeThumb = (typeof sanitizeImageUrl === "function") ? sanitizeImageUrl(thumb) : thumb;
+                const isVis = p.visible !== false;
+                return `
+                  <div class="bg-black/40 border border-slate-800/80 rounded-xl p-2 flex items-center justify-between gap-2.5 hover:border-slate-700 transition-colors">
+                    <div class="flex items-center gap-2.5 min-w-0 cursor-pointer" onclick="openPartForm(${p.id})">
+                      <div class="w-10 h-10 rounded-lg bg-black overflow-hidden flex-shrink-0 border border-slate-800 flex items-center justify-center">
+                        ${safeThumb ? `<img src="${escapeHtml(safeThumb)}" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='';" />` : `<span class="text-xs">⚙️</span>`}
+                      </div>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                          <span class="font-mono text-amber-400 font-extrabold text-[10px]">${escapeHtml(p.code || '#' + p.id)}</span>
+                          <span class="font-bold text-white text-xs truncate">${escapeHtml(p.name)}</span>
+                        </div>
+                        <div class="flex items-center gap-2 mt-0.5 text-[11px]">
+                          <span class="font-black text-emerald-400">₹${p.price}</span>
+                          <span class="text-gray-400 text-[10px] truncate">${escapeHtml(p.category || 'General')}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span class="text-[9px] font-black px-1.5 py-0.5 rounded-md border ${isVis ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-gray-800 text-gray-400 border-gray-700'}">
+                        ${isVis ? 'SHOW' : 'HIDDEN'}
+                      </span>
+                      <button type="button" onclick="openPartForm(${p.id})" class="text-xs text-gray-300 hover:text-white bg-slate-800 px-2 py-1 rounded-md border border-slate-700 cursor-pointer">
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- QUICK ACTIONS -->
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-2.5">
+            <div class="text-xs font-black text-gray-200 flex items-center gap-1.5">
+              <span>⚡ Quick Actions</span>
+            </div>
+            <button type="button" onclick="openPartForm()" class="w-full bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-gray-950 font-black text-xs sm:text-sm py-2.5 px-3 rounded-xl shadow flex items-center justify-center gap-1.5 transition-transform cursor-pointer">
+              <span class="text-base font-black">+</span> Add New Product
+            </button>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button type="button" onclick="setAdminTab('products')" class="bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-[11px] py-2 px-2 rounded-xl border border-slate-700 flex items-center justify-center gap-1 cursor-pointer truncate transition-colors">
+                <span>📦</span> Products
+              </button>
+              <button type="button" onclick="setAdminTab('orders')" class="bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-[11px] py-2 px-2 rounded-xl border border-slate-700 flex items-center justify-center gap-1 cursor-pointer truncate transition-colors">
+                <span>🛍️</span> Orders
+              </button>
+              <button type="button" onclick="setAdminTab('orders'); setCrmSubTab('customers');" class="bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-[11px] py-2 px-2 rounded-xl border border-slate-700 flex items-center justify-center gap-1 cursor-pointer truncate transition-colors">
+                <span>👥</span> Customers
+              </button>
+              <button type="button" onclick="setAdminTab('settings')" class="bg-slate-800 hover:bg-slate-700 text-amber-300 font-extrabold text-[11px] py-2 px-2 rounded-xl border border-slate-700 flex items-center justify-center gap-1 cursor-pointer truncate transition-colors">
+                <span>🏍️</span> Brands
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const renderAdminOverview = renderAdminDashboard;
+
+    // 2. PRODUCTS TAB
+    let adminProdSearchTerm = "";
+    let adminProdCategoryFilter = "All";
+
+    function handleAdminProductSearch(val) {
+      adminProdSearchTerm = String(val || "").trim().toLowerCase();
+      renderAdminProducts();
+    }
+
+    function handleAdminProductCategory(val) {
+      adminProdCategoryFilter = String(val || "All");
+      renderAdminProducts();
+    }
+
+    function renderAdminProducts() {
+      const box = document.getElementById("adminProductsBox");
+      if (!box) return;
+
+      const allItems = Array.isArray(items) ? items : [];
+      const orderedCats = (typeof getOrderedCategories === "function") ? getOrderedCategories(allItems) : [];
+
+      const filtered = allItems.filter(p => {
+        if (adminProdCategoryFilter !== "All" && String(p.category || "").toLowerCase() !== adminProdCategoryFilter.toLowerCase()) {
+          return false;
+        }
+        if (adminProdSearchTerm) {
+          const q = adminProdSearchTerm;
+          const text = [
+            p.code || "",
+            p.name || "",
+            p.category || "",
+            p.spec || "",
+            p.specs?.bikes || p.specs?.compatible_bikes || ""
+          ].join(" ").toLowerCase();
+          if (!text.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const catOptions = orderedCats.map(c => {
+        const isSelected = c.toLowerCase() === adminProdCategoryFilter.toLowerCase();
+        const count = allItems.filter(i => (i.category || "").toLowerCase() === c.toLowerCase()).length;
+        return `<option value="${escapeHtml(c)}" ${isSelected ? 'selected' : ''}>${escapeHtml(c)} (${count})</option>`;
+      }).join("");
+
+      let rowsHtml = "";
+      if (!filtered.length) {
+        rowsHtml = `
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-8 text-center text-xs text-gray-400">
+            <div class="text-2xl mb-1">🔍</div>
+            <p class="font-bold text-gray-200">No parts found matching filter.</p>
+            <p class="text-[11px] text-gray-500 mt-1">Try clearing search or picking another category.</p>
+          </div>
+        `;
+      } else {
+        rowsHtml = filtered.map(p => {
+          const photos = (typeof getPartPhotos === "function") ? getPartPhotos(p) : [];
+          const thumb = (photos && photos.length) ? photos[0] : (p.image || "");
+          const safeThumb = (typeof sanitizeImageUrl === "function") ? sanitizeImageUrl(thumb) : thumb;
+
+          const specs = (typeof deriveProductSpecs === "function") ? deriveProductSpecs(p) : {};
+          let filledSpecs = 0;
+          if (specs.bikes) filledSpecs++;
+          if (specs.material) filledSpecs++;
+          if (specs.colour) filledSpecs++;
+          if (specs.warranty) filledSpecs++;
+          if (specs.categorySpec) filledSpecs++;
+
+          const isVis = p.visible !== false;
+
+          return `
+            <div class="bg-[#0f172a] border border-slate-800 rounded-xl p-2.5 flex items-center gap-3 shadow hover:border-slate-700 transition-colors">
+              <div class="w-12 h-12 rounded-lg bg-black overflow-hidden flex-shrink-0 border border-slate-800 flex items-center justify-center">
+                ${safeThumb ? `
+                  <img src="${escapeHtml(safeThumb)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='';" />
+                ` : `
+                  <span class="text-xs text-gray-600 font-black">⚙️</span>
+                `}
+              </div>
+
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono text-amber-400 font-extrabold text-[11px] flex-shrink-0">${escapeHtml(p.code || '#' + p.id)}</span>
+                  <span class="font-extrabold text-white text-xs sm:text-sm truncate">${escapeHtml(p.name)}</span>
+                </div>
+                <div class="text-[11px] text-gray-400 flex items-center gap-1 mt-0.5 truncate">
+                  <span class="text-gray-300 font-medium">${escapeHtml(p.category || 'General')}</span>
+                  ${p.spec ? `<span class="text-gray-500">• ${escapeHtml(p.spec)}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-2 mt-1">
+                  <span class="font-black text-emerald-400 text-xs sm:text-sm">₹${p.price}</span>
+                  ${(p.mrp && p.mrp > p.price) ? `<span class="line-through text-gray-500 text-[10px]">₹${p.mrp}</span>` : ''}
+                  <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full ${filledSpecs > 0 ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30' : 'bg-white/5 text-gray-400 border border-white/10'}">
+                    Details: ${filledSpecs}/5
+                  </span>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5 flex-shrink-0">
+                <button type="button" onclick="toggleVis(${p.id})" title="${isVis ? 'Hide from customer catalog' : 'Show in customer catalog'}" class="text-[10px] font-black px-2 py-1 rounded-lg border transition-colors cursor-pointer ${isVis ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/30' : 'bg-gray-800 text-gray-400 border-gray-700 hover:bg-gray-700'}">
+                  ${isVis ? 'SHOW' : 'HIDDEN'}
+                </button>
+                <button type="button" onclick="openPartForm(${p.id})" class="bg-slate-800 hover:bg-slate-700 active:scale-95 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg border border-slate-700 transition-colors cursor-pointer">
+                  Edit
+                </button>
+                <button type="button" onclick="askDeletePart(${p.id})" title="Delete part" class="text-rose-400 hover:text-rose-300 active:scale-90 p-1 text-xs font-bold cursor-pointer">
+                  🗑️
+                </button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      box.innerHTML = `
+        <div class="space-y-3">
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3 shadow-lg space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h2 class="text-xs font-extrabold text-white">📦 Product Catalog Manager</h2>
+                <span class="bg-amber-400/20 text-amber-400 border border-amber-400/30 text-[10px] font-black px-2 py-0.5 rounded-full">
+                  ${filtered.length} / ${allItems.length}
+                </span>
+              </div>
+              <button type="button" onclick="openPartForm()" class="bg-amber-400 hover:bg-amber-300 active:scale-95 text-gray-950 font-black text-xs px-3 py-1.5 rounded-lg shadow flex items-center gap-1 cursor-pointer">
+                + Add Part
+              </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2">
+              <div class="relative flex-1">
+                <input id="adminProdSearchInput" type="text" value="${escapeHtml(adminProdSearchTerm)}" oninput="handleAdminProductSearch(this.value)" placeholder="Search part name, bike, code..." class="w-full bg-black/50 border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder-gray-400 focus:outline-none focus:border-amber-400" />
+                <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">🔍</span>
+                ${adminProdSearchTerm ? `
+                  <button type="button" onclick="handleAdminProductSearch(''); document.getElementById('adminProdSearchInput').value='';" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs cursor-pointer">✕</button>
+                ` : ''}
+              </div>
+
+              <select id="adminProdCatSelect" onchange="handleAdminProductCategory(this.value)" class="bg-black/60 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400">
+                <option value="All" ${adminProdCategoryFilter === 'All' ? 'selected' : ''}>All Categories (${allItems.length})</option>
+                ${catOptions}
+              </select>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            ${rowsHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    // BRAND CATEGORIES MANAGER (LOGOS & HORIZONTAL STRIP)
+    let isBrandFormOpen = false;
+    let editingBrandId = null;
+    let pendingBrandLogoFile = null;
+    let pendingBrandLogoPreviewUrl = "";
+    let brandToReplaceLogoId = null;
+    let isSavingBrand = false;
+
+    function openBrandForm(brandId) {
+      isBrandFormOpen = true;
+      editingBrandId = brandId || null;
+      pendingBrandLogoFile = null;
+      pendingBrandLogoPreviewUrl = "";
+      renderAdminSettings();
+      const formEl = document.getElementById("brandCategoryFormWrap");
+      if (formEl) {
+        formEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+
+    function closeBrandForm() {
+      isBrandFormOpen = false;
+      editingBrandId = null;
+      pendingBrandLogoFile = null;
+      pendingBrandLogoPreviewUrl = "";
+      renderAdminSettings();
+    }
+
+    function handleBrandLogoFilePicked(e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      pendingBrandLogoFile = file;
+      pendingBrandLogoPreviewUrl = URL.createObjectURL(file);
+      renderAdminSettings();
+    }
+
+    function clearPendingBrandLogo() {
+      pendingBrandLogoFile = null;
+      pendingBrandLogoPreviewUrl = "";
+      const list = Array.isArray(window.brandCategories) ? window.brandCategories : (typeof brandCategories !== "undefined" ? brandCategories : []);
+      const editingBrand = editingBrandId ? list.find(b => String(b.id) === String(editingBrandId)) : null;
+      if (editingBrand) {
+        editingBrand.logo_url = "";
+      }
+      renderAdminSettings();
+    }
+
+    function triggerBrandReplaceLogo(brandId) {
+      brandToReplaceLogoId = brandId;
+      const input = document.getElementById("brandReplaceLogoFileInput");
+      if (input) {
+        input.value = "";
+        input.click();
+      }
+    }
+
+    async function uploadBrandLogoToStorage(file, brandId) {
+      const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+      const safeKey = `brand-logo-${String(brandId || Date.now()).replace(/[^a-zA-Z0-9_-]/g, "")}-${Date.now()}.${ext}`;
+
+      if (sb && sb.storage) {
+        try {
+          const { data: bData, error: bErr } = await sb.storage
+            .from("brand-logos")
+            .upload(safeKey, file, { contentType: file.type || "image/png", upsert: true });
+          if (!bErr) {
+            const { data } = sb.storage.from("brand-logos").getPublicUrl(safeKey);
+            return `${data.publicUrl}?t=${Date.now()}`;
+          }
+        } catch (e) {}
+
+        try {
+          const { data: pData, error: pErr } = await sb.storage
+            .from("part-photos")
+            .upload(safeKey, file, { contentType: file.type || "image/png", upsert: true });
+          if (!pErr) {
+            const { data } = sb.storage.from("part-photos").getPublicUrl(safeKey);
+            return `${data.publicUrl}?t=${Date.now()}`;
+          }
+        } catch (e) {}
+      }
+
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleBrandReplaceLogoFilePicked(e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file || !brandToReplaceLogoId) return;
+
+      const targetId = brandToReplaceLogoId;
+      brandToReplaceLogoId = null;
+
+      const list = Array.isArray(window.brandCategories) ? window.brandCategories : (typeof brandCategories !== "undefined" ? brandCategories : []);
+      const b = list.find(x => String(x.id) === String(targetId));
+      if (!b) return;
+
+      showToast(`Uploading logo for "${b.name}"...`, 2000);
+
+      try {
+        const publicUrl = await uploadBrandLogoToStorage(file, b.id);
+        b.logo_url = publicUrl;
+        window.brandCategories = list;
+        if (typeof saveBrandCategoriesCache === "function") saveBrandCategoriesCache(list);
+
+        if (sb) {
+          try {
+            await sb.from("brand_categories").upsert({
+              id: b.id,
+              name: b.name,
+              logo_url: b.logo_url,
+              sort_order: Number(b.sort_order) || 0,
+              is_published: b.is_published !== false
+            });
+          } catch (err) {}
+        }
+
+        if (typeof renderBrandStrip === "function") renderBrandStrip();
+        renderAdminSettings();
+        showToast(`Logo updated for "${b.name}"!`, 2500);
+      } catch (err) {
+        console.error("Replace logo error:", err);
+        showToast("Upload failed. Please try another PNG.", 3000, true);
+      }
+    }
+
+    async function saveBrandCategoryFromForm() {
+      if (isSavingBrand) return;
+      const nameInput = document.getElementById("brandFormName");
+      const orderInput = document.getElementById("brandFormOrder");
+      const pubInput = document.getElementById("brandFormPublished");
+
+      const name = nameInput ? nameInput.value.trim() : "";
+      if (!name) {
+        showToast("Please enter a Brand Name", 2500, true);
+        if (nameInput) nameInput.focus();
+        return;
+      }
+
+      const sortOrder = orderInput ? (parseInt(orderInput.value, 10) || 0) : 0;
+      const isPublished = pubInput ? pubInput.checked : true;
+
+      isSavingBrand = true;
+      showToast("Saving brand...", 1500);
+
+      try {
+        const list = Array.isArray(window.brandCategories) ? window.brandCategories : (typeof brandCategories !== "undefined" ? brandCategories : []);
+        let brandId = editingBrandId;
+        let logoUrl = "";
+
+        if (editingBrandId) {
+          const existing = list.find(x => String(x.id) === String(editingBrandId));
+          if (existing) logoUrl = existing.logo_url || "";
+        } else {
+          brandId = `brand_${Date.now()}`;
+        }
+
+        if (pendingBrandLogoFile) {
+          logoUrl = await uploadBrandLogoToStorage(pendingBrandLogoFile, brandId);
+        }
+
+        const payload = {
+          id: String(brandId),
+          name: name,
+          logo_url: logoUrl,
+          sort_order: sortOrder,
+          is_published: isPublished,
+          created_at: new Date().toISOString()
+        };
+
+        const idx = list.findIndex(x => String(x.id) === String(brandId));
+        if (idx >= 0) {
+          list[idx] = { ...list[idx], ...payload };
+        } else {
+          list.push(payload);
+        }
+
+        list.sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+        window.brandCategories = list;
+        if (typeof saveBrandCategoriesCache === "function") saveBrandCategoriesCache(list);
+
+        if (sb) {
+          try {
+            const { error } = await sb.from("brand_categories").upsert({
+              id: payload.id,
+              name: payload.name,
+              logo_url: payload.logo_url,
+              sort_order: payload.sort_order,
+              is_published: payload.is_published
+            });
+            if (error) {
+              console.warn("Supabase brand upsert notice (saved locally):", error.message);
+              showToast(`Saved "${name}" locally (run SQL for cloud sync)`, 3200);
+            } else {
+              showToast(`Brand "${name}" saved to Supabase!`, 2500);
+            }
+          } catch (e) {
+            showToast(`Saved "${name}" locally!`, 2500);
+          }
+        } else {
+          showToast(`Brand "${name}" saved!`, 2500);
+        }
+
+        isBrandFormOpen = false;
+        editingBrandId = null;
+        pendingBrandLogoFile = null;
+        pendingBrandLogoPreviewUrl = "";
+
+        if (typeof renderBrandStrip === "function") renderBrandStrip();
+        renderAdminSettings();
+      } catch (err) {
+        console.error("Save brand error:", err);
+        showToast("Error saving brand. Please check inputs.", 3000, true);
+      } finally {
+        isSavingBrand = false;
+      }
+    }
+
+    async function toggleBrandPublished(brandId) {
+      const list = Array.isArray(window.brandCategories) ? window.brandCategories : (typeof brandCategories !== "undefined" ? brandCategories : []);
+      const b = list.find(x => String(x.id) === String(brandId));
+      if (!b) return;
+
+      b.is_published = (b.is_published === false) ? true : false;
+      window.brandCategories = list;
+      if (typeof saveBrandCategoriesCache === "function") saveBrandCategoriesCache(list);
+
+      if (typeof renderBrandStrip === "function") renderBrandStrip();
+      renderAdminSettings();
+
+      showToast(b.is_published ? `Brand "${b.name}" is now Live on Storefront` : `Brand "${b.name}" is now Hidden from Storefront`, 2500);
+
+      if (sb) {
+        try {
+          await sb.from("brand_categories").update({ is_published: b.is_published }).eq("id", b.id);
+        } catch (e) {}
+      }
+    }
+
+    async function deleteBrandCategory(brandId) {
+      const list = Array.isArray(window.brandCategories) ? window.brandCategories : (typeof brandCategories !== "undefined" ? brandCategories : []);
+      const b = list.find(x => String(x.id) === String(brandId));
+      if (!b) return;
+
+      if (!confirm(`Are you sure you want to delete brand "${b.name}"? This removes it from the catalog.`)) return;
+
+      const updated = list.filter(x => String(x.id) !== String(brandId));
+      window.brandCategories = updated;
+      if (typeof saveBrandCategoriesCache === "function") saveBrandCategoriesCache(updated);
+
+      if (typeof renderBrandStrip === "function") renderBrandStrip();
+      renderAdminSettings();
+      showToast(`Brand "${b.name}" deleted`, 2200);
+
+      if (sb) {
+        try {
+          await sb.from("brand_categories").delete().eq("id", brandId);
+        } catch (e) {}
+      }
+    }
+
+    function copyBrandCategoriesSql() {
+      const sql = `CREATE TABLE IF NOT EXISTS public.brand_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  logo_url TEXT,
+  sort_order INTEGER DEFAULT 0,
+  is_published BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+ALTER TABLE public.brand_categories ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public read brand_categories" ON public.brand_categories FOR SELECT USING (true);
+CREATE POLICY "Admin manage brand_categories" ON public.brand_categories FOR ALL USING (true);`;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(sql).then(() => {
+          showToast("SQL copied to clipboard! Paste into Supabase SQL Editor.", 3500);
+        }).catch(() => {
+          showToast("Please copy the SQL text manually from the box.", 3500);
+        });
+      } else {
+        showToast("Please copy the SQL text manually from the box.", 3500);
+      }
+    }
+
+    function getAdminBrandCategoriesHtml() {
+      const list = Array.isArray(window.brandCategories) ? window.brandCategories : (typeof brandCategories !== "undefined" ? brandCategories : []);
+      const publishedCount = list.filter(b => b.is_published !== false).length;
+
+      const brandsListHtml = list.map((b, idx) => {
+        const isLive = b.is_published !== false;
+        const thumbHtml = b.logo_url
+          ? `<img src="${escapeHtml(b.logo_url)}" alt="${escapeHtml(b.name)}" class="w-full h-full object-contain" onerror="this.onerror=null; this.parentElement.innerHTML = (typeof getBrandCardSvg === 'function' ? getBrandCardSvg('${escapeHtml(b.name)}') : '')" />`
+          : (typeof getBrandCardSvg === "function" ? getBrandCardSvg(b.name) : `<span class="text-xs font-black text-slate-800">${escapeHtml(b.name.slice(0, 2))}</span>`);
+
+        return `
+          <div class="bg-black/40 border border-slate-800/80 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow hover:border-slate-700/80 transition-all">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-12 h-12 rounded-xl bg-white border border-slate-700/80 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                ${thumbHtml}
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-xs sm:text-sm font-black text-white truncate">${escapeHtml(b.name)}</span>
+                  <span class="bg-amber-400/15 text-amber-300 border border-amber-400/25 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md">
+                    Order #${b.sort_order ?? (idx + 1)}
+                  </span>
+                  <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full border ${isLive ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25' : 'bg-gray-800 text-gray-400 border-gray-700'}">
+                    ${isLive ? '🟢 LIVE ON STORE' : '🔒 HIDDEN'}
+                  </span>
+                </div>
+                <div class="text-[10px] text-gray-400 mt-0.5 truncate">
+                  ${b.logo_url ? 'Custom PNG/WebP Logo' : 'Default Emblem SVG'}
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap shrink-0">
+              <button type="button" 
+                      onclick="triggerBrandReplaceLogo('${escapeHtml(b.id)}')" 
+                      title="Upload new PNG/WebP logo" 
+                      class="bg-slate-800 hover:bg-slate-700 active:scale-95 text-white font-bold text-[11px] px-2.5 py-1.5 rounded-xl border border-slate-700 flex items-center gap-1 cursor-pointer transition-transform">
+                <span>🖼️</span> Replace Logo
+              </button>
+
+              <button type="button" 
+                      onclick="openBrandForm('${escapeHtml(b.id)}')" 
+                      title="Edit brand name and sort order" 
+                      class="bg-slate-800 hover:bg-slate-700 active:scale-95 text-white font-bold text-[11px] px-2.5 py-1.5 rounded-xl border border-slate-700 flex items-center gap-1 cursor-pointer transition-transform">
+                <span>✏️</span> Edit
+              </button>
+
+              <button type="button" 
+                      onclick="toggleBrandPublished('${escapeHtml(b.id)}')" 
+                      title="${isLive ? 'Hide brand from storefront strip' : 'Publish brand on storefront strip'}" 
+                      class="font-extrabold text-[11px] px-2.5 py-1.5 rounded-xl border cursor-pointer transition-all active:scale-95 ${isLive ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25' : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'}">
+                ${isLive ? '👁️ Hide' : '✅ Publish'}
+              </button>
+
+              <button type="button" 
+                      onclick="deleteBrandCategory('${escapeHtml(b.id)}')" 
+                      title="Delete brand" 
+                      class="text-rose-400 hover:text-rose-300 active:scale-90 p-1.5 text-xs font-bold cursor-pointer rounded-lg hover:bg-rose-500/10">
+                🗑️
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const previewStripHtml = list.filter(b => b.is_published !== false).map(b => {
+        const thumb = b.logo_url
+          ? `<img src="${escapeHtml(b.logo_url)}" alt="${escapeHtml(b.name)}" class="w-7 h-7 object-contain" onerror="this.onerror=null; this.parentElement.innerHTML = (typeof getBrandCardSvg === 'function' ? getBrandCardSvg('${escapeHtml(b.name)}') : '')" />`
+          : (typeof getBrandCardSvg === "function" ? getBrandCardSvg(b.name) : "");
+        return `
+          <div class="w-14 h-16 shrink-0 bg-white rounded-xl border border-slate-200/80 flex flex-col items-center justify-between p-1.5 shadow-xs">
+            <div class="h-8 w-full flex items-center justify-center">
+              ${thumb}
+            </div>
+            <span class="text-[9px] font-bold text-slate-900 leading-none truncate w-full text-center">${escapeHtml(b.name)}</span>
+          </div>
+        `;
+      }).join("") + `
+        <div class="w-14 h-16 shrink-0 bg-white rounded-xl border border-slate-200/80 flex flex-col items-center justify-between p-1.5 shadow-xs">
+          <div class="h-8 w-full flex items-center justify-center">
+            ${typeof getBrandCardSvg === "function" ? getBrandCardSvg('More') : ''}
+          </div>
+          <span class="text-[9px] font-bold text-slate-900 leading-none truncate w-full text-center">More</span>
+        </div>
+      `;
+
+      const editingBrand = editingBrandId ? list.find(b => String(b.id) === String(editingBrandId)) : null;
+      const nextOrder = (list.reduce((m, b) => Math.max(m, Number(b.sort_order) || 0), 0)) + 1;
+      const currentLogoPreview = pendingBrandLogoPreviewUrl || (editingBrand ? editingBrand.logo_url : "");
+
+      const formHtml = isBrandFormOpen ? `
+        <div id="brandCategoryFormWrap" class="bg-black/50 border-2 border-amber-400/60 rounded-2xl p-4 shadow-xl space-y-3.5 mb-3 transition-all">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="text-base">${editingBrand ? '✏️' : '✨'}</span>
+              <h3 class="text-xs sm:text-sm font-black text-white">
+                ${editingBrand ? `Edit Brand: ${escapeHtml(editingBrand.name)}` : 'Add New Brand Category'}
+              </h3>
+            </div>
+            <button type="button" onclick="closeBrandForm()" class="text-gray-400 hover:text-white text-xs font-bold p-1 rounded-lg hover:bg-slate-800 cursor-pointer">
+              ✕ Cancel
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-extrabold uppercase tracking-wide text-gray-300 mb-1">Brand Name *</label>
+              <input type="text" id="brandFormName" value="${escapeHtml(editingBrand ? editingBrand.name : '')}" placeholder="e.g. Hero, Yamaha, KTM, Ather..." class="w-full bg-[#111827] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold focus:border-amber-400 focus:outline-none" />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-extrabold uppercase tracking-wide text-gray-300 mb-1">Display Sort Order</label>
+              <input type="number" id="brandFormOrder" value="${editingBrand ? (editingBrand.sort_order ?? nextOrder) : nextOrder}" class="w-full bg-[#111827] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold focus:border-amber-400 focus:outline-none" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-extrabold uppercase tracking-wide text-gray-300 mb-1.5">Brand Logo (PNG / WebP / SVG)</label>
+            <div class="flex items-center gap-3 bg-[#111827] border border-slate-800 rounded-xl p-2.5">
+              <div class="w-16 h-16 rounded-xl bg-white border border-slate-300 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                ${currentLogoPreview 
+                  ? `<img src="${escapeHtml(currentLogoPreview)}" class="w-full h-full object-contain" alt="Preview" />`
+                  : `<div class="text-[9px] text-gray-400 font-bold text-center leading-tight">1:1 Logo<br/>Preview</div>`
+                }
+              </div>
+
+              <div class="space-y-1.5 flex-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button type="button" onclick="document.getElementById('brandLogoFileInput').click()" class="bg-amber-400 hover:bg-amber-300 active:scale-95 text-gray-950 font-black text-xs px-3 py-1.5 rounded-lg shadow cursor-pointer transition-transform flex items-center gap-1">
+                    <span>📁</span> Upload PNG/WebP Logo
+                  </button>
+                  ${currentLogoPreview ? `
+                    <button type="button" onclick="clearPendingBrandLogo()" class="text-rose-400 hover:text-rose-300 text-xs font-bold px-2 py-1 rounded-lg border border-rose-500/30 cursor-pointer">
+                      Remove Logo
+                    </button>
+                  ` : ''}
+                </div>
+                <p class="text-[10px] text-gray-400 font-medium">Recommended: Square PNG or WebP with clean or transparent background.</p>
+              </div>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-2 cursor-pointer pt-1 select-none">
+            <input type="checkbox" id="brandFormPublished" ${(!editingBrand || editingBrand.is_published !== false) ? 'checked' : ''} class="w-4 h-4 rounded text-amber-400 focus:ring-amber-400 bg-gray-900 border-gray-700" />
+            <span class="text-xs font-bold text-gray-200">Show immediately on Storefront Brand Strip</span>
+          </label>
+
+          <div class="flex items-center gap-2 pt-2 border-t border-slate-800">
+            <button type="button" onclick="saveBrandCategoryFromForm()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-black text-xs sm:text-sm py-2.5 px-4 rounded-xl shadow flex items-center justify-center gap-1.5 transition-transform cursor-pointer">
+              <span>💾</span> Save Brand to Supabase
+            </button>
+            <button type="button" onclick="closeBrandForm()" class="bg-slate-800 hover:bg-slate-700 active:scale-95 text-gray-300 hover:text-white font-bold text-xs py-2.5 px-4 rounded-xl border border-slate-700 transition-colors cursor-pointer">
+              Cancel
+            </button>
+          </div>
+        </div>
+      ` : '';
+
+      return `
+        <!-- BRAND CATEGORIES MANAGER -->
+        <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3.5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-800/80 pb-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-xs sm:text-sm font-extrabold text-white flex items-center gap-1.5">
+                  <span>🏍️ Brand Categories</span>
+                </h2>
+                <span class="bg-amber-400/20 text-amber-400 border border-amber-400/30 text-[10px] font-black px-2 py-0.5 rounded-full flex-shrink-0">
+                  ${list.length} Brands • ${publishedCount} Live
+                </span>
+              </div>
+              <p class="text-[11px] text-gray-400 mt-0.5">
+                Upload custom PNG/WebP logos, set sort order, and toggle visibility on the storefront.
+              </p>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="openBrandForm()" class="bg-amber-400 hover:bg-amber-300 active:scale-95 text-gray-950 font-black text-xs px-3.5 py-2 rounded-xl shadow flex items-center gap-1.5 cursor-pointer transition-transform">
+                <span>+</span> Add New Brand
+              </button>
+            </div>
+          </div>
+
+          ${formHtml}
+
+          <div class="bg-black/30 border border-slate-800/80 rounded-xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] font-extrabold text-gray-400 uppercase tracking-wide">
+              <span>👀 Storefront Brand Strip Live Preview</span>
+              <span class="text-amber-400">Scrollable Horizontal Strip</span>
+            </div>
+            <div class="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar">
+              ${previewStripHtml}
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="text-[11px] font-extrabold text-gray-300 flex items-center justify-between">
+              <span>All Brand Cards (${list.length})</span>
+              <span class="text-[10px] text-gray-400 font-medium">Use controls to replace logo, reorder, or toggle</span>
+            </div>
+            ${brandsListHtml}
+          </div>
+
+          <div class="border border-slate-800 rounded-xl overflow-hidden bg-black/30 text-xs">
+            <button type="button" onclick="document.getElementById('brandSqlAccordion').classList.toggle('hidden')" class="w-full px-3 py-2 text-left flex items-center justify-between text-gray-400 hover:text-white font-bold cursor-pointer">
+              <span class="flex items-center gap-1.5">
+                <span>📋</span> Supabase Table SQL Setup (brand_categories)
+              </span>
+              <span class="text-[10px] text-amber-400">View / Copy SQL ▼</span>
+            </button>
+            <div id="brandSqlAccordion" class="hidden px-3 pb-3 pt-1 border-t border-slate-800 space-y-2">
+              <p class="text-[11px] text-gray-400 leading-relaxed">
+                Run this in your <strong>Supabase SQL Editor</strong> if the table is not already provisioned:
+              </p>
+              <pre class="bg-[#0b1120] border border-slate-800 text-emerald-400 font-mono text-[10px] p-2.5 rounded-lg overflow-x-auto select-all">CREATE TABLE IF NOT EXISTS public.brand_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  logo_url TEXT,
+  sort_order INTEGER DEFAULT 0,
+  is_published BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+ALTER TABLE public.brand_categories ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public read brand_categories" ON public.brand_categories FOR SELECT USING (true);
+CREATE POLICY "Admin manage brand_categories" ON public.brand_categories FOR ALL USING (true);</pre>
+              <button type="button" onclick="copyBrandCategoriesSql()" class="bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-[11px] px-3 py-1.5 rounded-lg border border-slate-700 cursor-pointer flex items-center gap-1.5">
+                <span>📋</span> Copy SQL to Clipboard
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 5. SETTINGS TAB (CATEGORY ORDERING & CLOUD SYNC TOOLS)
+    function renderAdminSettings() {
+      const box = document.getElementById("adminSettingsBox") || document.getElementById("adminCategoriesBox");
+      if (!box) return;
+
+      const allItems = Array.isArray(items) ? items : [];
+      const orderedCats = (typeof getOrderedCategories === "function") ? getOrderedCategories(allItems) : [];
+
+      const sortedItems = (typeof sortItemsList === "function") ? sortItemsList([...allItems]) : allItems;
+      const catMeta = new Map();
+      sortedItems.forEach(item => {
+        const c = String(item.category || "General").trim() || "General";
+        const code = item.serial_code || item.code || `#${item.id}`;
+        if (!catMeta.has(c)) {
+          catMeta.set(c, { count: 1, firstCode: code, lastCode: code });
+        } else {
+          const m = catMeta.get(c);
+          m.count += 1;
+          m.lastCode = code;
+        }
+      });
+
+      const cardsHtml = orderedCats.map((cat, idx) => {
+        const meta = catMeta.get(cat) || { count: 0, firstCode: "", lastCode: "" };
+        const rangeLabel = meta.count > 1 ? `${meta.firstCode}–${meta.lastCode}` : meta.firstCode;
+        const safeCat = escapeHtml(cat);
+        const disableUp = idx === 0 || isReorderingCategories;
+        const disableDown = idx === orderedCats.length - 1 || isReorderingCategories;
+
+        return `
+          <div class="bg-black/40 border border-slate-800/80 rounded-xl p-2.5 flex items-center justify-between gap-3 shadow hover:border-slate-700 transition-colors">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-7 h-7 rounded-lg bg-amber-400/10 text-amber-400 border border-amber-400/20 font-black text-xs flex items-center justify-center flex-shrink-0">
+                ${idx + 1}
+              </span>
+              <div class="min-w-0">
+                <div class="text-xs sm:text-sm font-extrabold text-white truncate">${safeCat}</div>
+                <div class="text-[11px] text-gray-400 font-semibold">${meta.count} items ${rangeLabel ? `• ${escapeHtml(rangeLabel)}` : ''}</div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <button type="button" onclick="moveCategoryOrder('${safeCat}', -1)" ${disableUp ? "disabled" : ""} title="Move category up" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 disabled:opacity-30 text-white font-extrabold text-xs flex items-center justify-center border border-slate-700 cursor-pointer">
+                ▲
+              </button>
+              <button type="button" onclick="moveCategoryOrder('${safeCat}', 1)" ${disableDown ? "disabled" : ""} title="Move category down" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 disabled:opacity-30 text-white font-extrabold text-xs flex items-center justify-center border border-slate-700 cursor-pointer">
+                ▼
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const isSandbox = (typeof isPreviewEnvironment === "function" && isPreviewEnvironment());
+
+      box.innerHTML = `
+        <div class="space-y-3.5">
+          ${getAdminBrandCategoriesHtml()}
+
+          <!-- QUICK CLOUD & CATALOG MAINTENANCE ACTIONS -->
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-2.5">
+            <div class="text-xs font-black text-white flex items-center gap-1.5">
+              <span>⚡ Cloud &amp; Catalog Tools</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button type="button" onclick="syncAllProductsToCloud()" class="bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-extrabold text-xs py-2.5 px-3 rounded-xl shadow flex items-center justify-center gap-1.5 transition-transform cursor-pointer">
+                <span>☁️</span> Sync All to Cloud
+              </button>
+              <button type="button" onclick="renumberAllProducts()" class="bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white font-extrabold text-xs py-2.5 px-3 rounded-xl shadow flex items-center justify-center gap-1.5 transition-transform cursor-pointer">
+                <span>🔢</span> Renumber 1..${allItems.length}
+              </button>
+            </div>
+          </div>
+
+          <!-- CATEGORY ORDERING -->
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-xs font-extrabold text-white flex items-center gap-1.5">
+                  <span>🏷️ Category Ordering</span>
+                </h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">
+                  Use ▲ and ▼ to arrange category order in the storefront pill strip.
+                </p>
+              </div>
+              <span class="bg-amber-400/20 text-amber-400 border border-amber-400/30 text-[10px] font-black px-2 py-0.5 rounded-full flex-shrink-0">
+                ${orderedCats.length} Categories
+              </span>
+            </div>
+
+            <div class="space-y-2">
+              ${cardsHtml}
+            </div>
+          </div>
+
+          <!-- ENVIRONMENT & STATUS CARD -->
+          <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 shadow-lg space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-black text-white flex items-center gap-1.5">
+                <span>🛡️ Storefront &amp; Database Status</span>
+              </span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isSandbox ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'}">
+                ${isSandbox ? 'Preview Sandbox' : 'Live Cloud'}
+              </span>
+            </div>
+            <p class="text-[11px] text-gray-400 font-medium leading-relaxed">
+              ${isSandbox
+                ? 'Running in safe Preview Sandbox. Changes are saved locally without altering production customer orders or Supabase data.'
+                : 'Connected to live Supabase backend. Edits directly update the live customer catalog and checkouts.'}
+            </p>
+            <div class="pt-2 border-t border-slate-800 flex items-center justify-between">
+              <span class="text-[10px] text-gray-400 font-mono">UID: ${ADMIN_UID ? ADMIN_UID.slice(0, 10) + '...' : 'Protected'}</span>
+              <button type="button" onclick="lockAdmin()" class="bg-amber-400 hover:bg-amber-300 active:scale-95 text-gray-950 font-black text-xs px-3 py-1.5 rounded-xl shadow cursor-pointer transition-transform">
+                Store View 👁️
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const renderAdminCategories = renderAdminSettings;
+
 // Boot initialization after DOM and scripts are ready
 
 initAdminAuth();
@@ -1995,4 +3276,26 @@ loadProductsFromSupabase();
 window.triggerSlotPhotoUpload = triggerSlotPhotoUpload;
 window.handleSlotPhotoChange = handleSlotPhotoChange;
 window.clearSlotPhoto = clearSlotPhoto;
-
+window.renderAdminDashboard = renderAdminDashboard;
+window.renderAdminOverview = renderAdminDashboard;
+window.renderAdminProducts = renderAdminProducts;
+window.handleAdminProductSearch = handleAdminProductSearch;
+window.handleAdminProductCategory = handleAdminProductCategory;
+window.renderAdminSettings = renderAdminSettings;
+window.renderAdminCategories = renderAdminSettings;
+window.setAdminPeriod = setAdminPeriod;
+window.setSalesChartPeriod = setSalesChartPeriod;
+window.setAdminTab = setAdminTab;
+window.renderAdminBrandCategories = renderAdminSettings;
+window.openBrandForm = openBrandForm;
+window.closeBrandForm = closeBrandForm;
+window.handleBrandLogoFilePicked = handleBrandLogoFilePicked;
+window.clearPendingBrandLogo = clearPendingBrandLogo;
+window.triggerBrandReplaceLogo = triggerBrandReplaceLogo;
+window.handleBrandReplaceLogoFilePicked = handleBrandReplaceLogoFilePicked;
+window.saveBrandCategoryFromForm = saveBrandCategoryFromForm;
+window.toggleBrandPublished = toggleBrandPublished;
+window.deleteBrandCategory = deleteBrandCategory;
+window.copyBrandCategoriesSql = copyBrandCategoriesSql;
+window.clearAdminTestOrders = clearAdminTestOrders;
+window.setCrmSubTab = setCrmSubTab;

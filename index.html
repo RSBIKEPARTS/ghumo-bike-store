@@ -7,25 +7,23 @@
   <meta name="description" content="GHUMO BIKE STORE Faridabad — Wholesale & Retail Two-Wheeler Spare Parts Rate List for Splendor, Super Splendor, Passion, Shine. Direct WhatsApp Order." />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
   <style>
     * { font-family: system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-select { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   </style>
 </head>
-<body class="bg-gray-100 text-gray-900">
+<body class="bg-[#eaf1fb] text-slate-900">
 
-  <!-- HEADER -->
-  <header class="sticky top-0 z-30 bg-white shadow-sm">
-    <div class="bg-red-700 text-white text-[11px] font-semibold py-1 px-3 text-center">
-      ⚡ Wholesale &amp; Retail Bike Spare Parts • Faridabad, Haryana
-    </div>
-
-    <div class="bg-[#141518] text-white px-3 py-2.5">
+  <!-- HEADER (STICKY PINNED AT TOP) -->
+  <header id="mainHeader" class="sticky top-0 z-50 bg-[#051329] px-3 pt-2.5 pb-3 shadow-md transition-colors">
+    <div id="headerBrandBar" class="max-w-xl mx-auto bg-[#051329] text-white transition-colors">
       <div class="flex items-center justify-between gap-2">
         <!-- 3-SECOND HOLD FOR ADMIN -->
         <div id="adminHoldTrigger" oncontextmenu="return false;" class="flex items-center gap-2.5 min-w-0 no-select cursor-pointer select-none" style="-webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none;">
-          <div id="storeLogo" class="w-9 h-9 rounded-xl bg-[#DC2626] flex items-center justify-center shrink-0 pointer-events-none select-none transition-transform">
+          <div id="storeLogo" class="w-11 h-11 rounded-full bg-[#e11d48] flex items-center justify-center shrink-0 pointer-events-none select-none transition-transform shadow-md p-2">
             <svg class="w-7 h-7 pointer-events-none" viewBox="0 0 32 32" fill="none" aria-hidden="true">
               <!-- Mirrors -->
               <path d="M9.5 9.5L7 6" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
@@ -50,93 +48,138 @@
               <rect x="13.8" y="20" width="4.4" height="9" rx="2.2" fill="#FFFFFF"/>
             </svg>
           </div>
-          <div class="min-w-0 pointer-events-none select-none">
-            <h1 class="text-sm font-extrabold truncate select-none">GHUMO BIKE STORE</h1>
-            <p class="text-[11px] text-gray-300 truncate select-none">• Faridabad • Cash &amp; UPI</p>
+          <div class="min-w-0 pointer-events-none select-none flex flex-col justify-center leading-tight">
+            <div class="flex items-center">
+              <span class="font-black text-xl tracking-tight text-white select-none">GHUM</span>
+              <svg class="w-5 h-5 text-white inline-block ml-0.5 shrink-0 select-none -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="2.5" />
+                <line x1="12" y1="3" x2="12" y2="21" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="5.64" y1="5.64" x2="18.36" y2="18.36" />
+                <line x1="18.36" y1="5.64" x2="5.64" y2="18.36" />
+              </svg>
+            </div>
+            <span class="font-black text-lg leading-none text-[#facc15] select-none">BIKE STORE</span>
           </div>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button id="headerCartBtn" type="button" onclick="openCartDrawer()" aria-label="Open Cart" class="relative w-8 h-8 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-white shrink-0">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M6 7h12l-1 13H7L6 7Z" />
-              <path d="M9 7V6a3 3 0 0 1 6 0v1" />
+        <div id="customerHeaderActions" class="flex items-center gap-2 shrink-0">
+          <button id="headerCartBtn" type="button" onclick="openCartDrawer()" aria-label="Open Cart" class="relative w-10 h-10 rounded-xl border-[1.5px] border-white/85 bg-transparent flex items-center justify-center text-white shrink-0 shadow-sm transition-transform active:scale-95 cursor-pointer">
+            <svg class="w-5 h-5 pointer-events-none" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <!-- Solid white shopping bag with rounded top handle -->
+              <path d="M7 6.5V5a5 5 0 0 1 10 0v1.5h2.2a1.5 1.5 0 0 1 1.5 1.6l-.9 11.4A2.5 2.5 0 0 1 17.3 22H6.7a2.5 2.5 0 0 1-2.5-2.5L3.3 8.1A1.5 1.5 0 0 1 4.8 6.5H7Z" fill="#FFFFFF"/>
+              <!-- Dark-navy (#051329) inner handle / crown cutout in center -->
+              <path d="M9.5 6.5a2.5 2.5 0 0 1 5 0v1.8a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V6.5Z" fill="#051329"/>
             </svg>
             <span id="headerCartBadge" class="hidden absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center shadow">0</span>
           </button>
-          <a href="tel:+919625489457" aria-label="Call GHUMO BIKE STORE" class="w-8 h-8 rounded-lg bg-[#2563EB] flex items-center justify-center text-white shrink-0">
+          <a href="tel:+919625489457" aria-label="Call GHUMO BIKE STORE" class="w-10 h-10 rounded-xl bg-[#2563eb] hover:bg-blue-600 active:scale-95 flex items-center justify-center text-white shrink-0 shadow-sm transition-transform">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true">
               <path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2Z"/>
             </svg>
           </a>
-          <a href="https://wa.me/919625489457?text=Hello%20GHUMO%20BIKE%20STORE%2C%20I%20am%20checking%20your%20Rate%20List." target="_blank" aria-label="WhatsApp GHUMO BIKE STORE" class="w-8 h-8 rounded-lg bg-[#16A34A] flex items-center justify-center text-white shrink-0">
+          <a href="https://wa.me/919625489457?text=Hello%20GHUMO%20BIKE%20STORE%2C%20I%20am%20checking%20your%20Rate%20List." target="_blank" aria-label="WhatsApp GHUMO BIKE STORE" class="w-10 h-10 rounded-xl bg-[#22c55e] hover:bg-green-600 active:scale-95 flex items-center justify-center text-white shrink-0 shadow-sm transition-transform">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true">
               <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm0 18.15c-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.18 8.18 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.25-8.24 2.2 0 4.27.86 5.83 2.42a8.18 8.18 0 0 1 2.41 5.83c0 4.55-3.7 8.23-8.24 8.23Zm4.52-6.17c-.25-.12-1.47-.72-1.7-.81-.23-.08-.39-.12-.56.12-.17.25-.64.81-.79.98-.14.17-.29.19-.54.06-.25-.12-1.05-.39-2-1.23-.74-.66-1.24-1.47-1.38-1.72-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.41-.42-.56-.42h-.48c-.17 0-.43.06-.66.31-.23.25-.87.85-.87 2.07s.89 2.4 1.01 2.57c.12.17 1.75 2.67 4.24 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.67-1.18.21-.58.21-1.08.14-1.18-.06-.1-.23-.17-.48-.29Z"/>
             </svg>
           </a>
         </div>
+
+        <div id="adminHeaderActions" class="hidden flex items-center gap-2 shrink-0">
+          <button type="button" onclick="lockAdmin()" class="bg-amber-400 hover:bg-amber-300 active:scale-95 text-gray-950 font-black text-xs px-3 py-1.5 rounded-xl shadow flex items-center gap-1.5 transition-transform cursor-pointer">
+            <span>Store View 👁️</span>
+          </button>
+        </div>
       </div>
 
-      <!-- ADMIN BAR (HIDDEN FROM CUSTOMERS) -->
-      <div id="adminBar" class="hidden mt-2.5 pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-1.5">
-        <div class="flex items-center gap-2">
-          <span class="text-[11px] font-extrabold text-amber-400">🔓 ADMIN</span>
-          <span id="previewSandboxBadge" class="hidden bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
-            <span>🛡️</span> Preview Sandbox (Live DB Protected)
+      <!-- Tagline Strip: thin yellow flanking lines + centered tagline -->
+      <div id="headerTaglineStrip" class="mt-2.5 flex items-center justify-between gap-2.5 text-center">
+        <span class="h-[2px] flex-1 bg-[#facc15]/80 rounded-full"></span>
+        <p class="text-[11px] sm:text-xs tracking-tight text-white select-none whitespace-nowrap">
+          Bike parts ke liye kahi mat jao, <span class="text-[#facc15] font-bold">Ghumo par aao</span>
+        </p>
+        <span class="h-[2px] flex-1 bg-[#facc15]/80 rounded-full"></span>
+      </div>
+
+      <!-- ADMIN TITLE & PERIOD SELECTOR (SHOWN ONLY WHEN ADMIN IS ACTIVE) -->
+      <div id="adminPeriodBar" class="hidden mt-2 pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-xs font-black tracking-wide text-white flex items-center gap-1.5 whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            Admin Dashboard
+          </span>
+          <span id="previewSandboxBadge" class="hidden bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 truncate">
+            <span>🛡️</span> Preview Sandbox
           </span>
         </div>
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <button id="adminTabProductsBtn" type="button" onclick="setAdminTab('products')" class="bg-white/20 text-white text-[11px] font-bold px-2 py-1 rounded-lg">Products</button>
-          <button id="adminTabOrdersBtn" type="button" onclick="setAdminTab('customers')" class="bg-white/10 text-gray-200 text-[11px] font-bold px-2 py-1 rounded-lg">Customers &amp; Orders</button>
-          <button id="catOrderToggleBtn" type="button" onclick="toggleCatOrderStrip()" class="bg-amber-500 text-gray-900 text-[11px] font-extrabold px-2.5 py-1 rounded-lg">⇅ Cat Order</button>
-          <button id="renumberProductsBtn" type="button" onclick="renumberAllProducts()" class="bg-indigo-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg">Renumber 1..38</button>
-          <button id="syncAllCloudBtn" type="button" onclick="syncAllProductsToCloud()" class="bg-emerald-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg">Sync All 38 to Cloud</button>
-          <button onclick="openPartForm()" class="bg-red-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg">+ Add Part</button>
-          <button onclick="lockAdmin()" class="bg-yellow-400 text-gray-900 text-[11px] font-extrabold px-2.5 py-1 rounded-lg">← Customer Panel</button>
+        <div class="flex items-center bg-black/60 border border-slate-800 rounded-lg p-0.5 text-[10px] font-bold">
+          <button type="button" onclick="setAdminPeriod('today')" id="periodBtn_today" class="px-2 py-1 rounded-md text-gray-400 hover:text-white transition-all cursor-pointer">Today</button>
+          <button type="button" onclick="setAdminPeriod('7d')" id="periodBtn_7d" class="px-2 py-1 rounded-md bg-amber-400 text-gray-950 font-black shadow transition-all cursor-pointer">7 Days</button>
+          <button type="button" onclick="setAdminPeriod('30d')" id="periodBtn_30d" class="px-2 py-1 rounded-md text-gray-400 hover:text-white transition-all cursor-pointer">30 Days</button>
         </div>
       </div>
 
-      <!-- SEARCH BAR + AUTOCOMPLETE DROPDOWN -->
-      <div id="searchWrap" class="relative mt-2.5">
-        <div class="flex items-center bg-[#1f2127] border border-white/15 rounded-xl pl-4 pr-4 py-1.5 gap-2.5">
-          <svg class="w-[22px] h-[22px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <!-- CRISP WHITE PILL SEARCH BAR -->
+      <div id="searchWrap" class="relative mt-2">
+        <div class="flex items-center bg-white rounded-full h-11 px-4 shadow-sm border border-slate-200/80 gap-2.5">
+          <svg class="w-5 h-5 shrink-0 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <line x1="20" y1="20" x2="16.2" y2="16.2" />
           </svg>
-          <input id="searchInput" type="text" autocomplete="off" oninput="runSearch(this.value)" onfocus="if(this.value.trim()) renderSuggestions(this.value)" onkeydown="if(event.key==='Escape'||event.key==='Enter') hideSuggestions()" placeholder="Search part, bike model..." class="flex-1 bg-transparent text-white placeholder-gray-400 text-xs focus:outline-none min-w-0" />
-          <button id="clearBtn" onclick="clearSearch()" class="hidden text-gray-400 text-xs font-bold px-1">✕</button>
-          <div class="flex items-center gap-4 mr-1 shrink-0">
-            <button id="voiceBtn" type="button" onclick="startVoiceSearch()" title="Voice Search" aria-label="Voice Search" class="w-9 h-9 rounded-lg focus:outline-none active:scale-95 active:bg-white/15 flex items-center justify-center shrink-0 transition-transform duration-100">
-              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <input id="searchInput" type="text" autocomplete="off" oninput="runSearch(this.value)" onfocus="if(this.value.trim()) renderSuggestions(this.value)" onkeydown="if(event.key==='Escape'||event.key==='Enter') hideSuggestions()" placeholder="Search part, bike model..." class="flex-1 bg-transparent text-slate-900 placeholder-slate-400 text-xs sm:text-sm font-medium focus:outline-none min-w-0" />
+          <button id="clearBtn" onclick="clearSearch()" class="hidden text-slate-400 hover:text-slate-600 text-xs font-bold px-1 cursor-pointer">✕</button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="voiceBtn" type="button" onclick="startVoiceSearch()" title="Voice Search" aria-label="Voice Search" class="w-8 h-8 rounded-full hover:bg-slate-100 active:scale-95 text-slate-700 flex items-center justify-center shrink-0 transition-transform duration-100 cursor-pointer">
+              <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="2" width="6" height="11" rx="3" />
                 <path d="M5 10a7 7 0 0 0 14 0" />
                 <line x1="12" y1="17" x2="12" y2="21" />
                 <line x1="8" y1="21" x2="16" y2="21" />
               </svg>
             </button>
-            <button id="lensBtn" type="button" onclick="openCameraSearch(this)" title="Search by Part Photo" aria-label="Search by Part Photo" class="w-9 h-9 rounded-lg focus:outline-none active:scale-95 active:bg-white/15 active:shadow-inner flex items-center justify-center shrink-0 transition-transform duration-100">
-              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <button id="lensBtn" type="button" onclick="openCameraSearch(this)" title="Search by Part Photo" aria-label="Search by Part Photo" class="w-8 h-8 rounded-full hover:bg-slate-100 active:scale-95 text-slate-700 flex items-center justify-center shrink-0 transition-transform duration-100 cursor-pointer">
+              <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M22 18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3.2l1.6-2.4A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.2.6L16.8 7H20a2 2 0 0 1 2 2z" />
                 <circle cx="12" cy="13.5" r="3.5" />
               </svg>
             </button>
           </div>
         </div>
-        <div id="searchSuggestions" class="hidden absolute left-0 right-0 top-full mt-1.5 z-40 bg-[#1b1d23] border border-white/15 rounded-xl shadow-2xl overflow-hidden max-h-72 overflow-y-auto divide-y divide-white/10"></div>
+        <div id="searchSuggestions" class="hidden absolute left-0 right-0 top-full mt-1.5 z-40 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden max-h-72 overflow-y-auto divide-y divide-slate-100"></div>
       </div>
     </div>
-
-    <!-- CATEGORY PILLS -->
-    <div id="categoryBar" class="bg-white px-3 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar border-t"></div>
   </header>
+
+  <!-- 16:9 HERO AD BANNER (CUSTOMER STOREFRONT) -->
+  <div id="homeAdCarouselContainer" class="max-w-xl mx-auto px-3 pt-2.5 pb-1">
+    <div class="w-full">
+      <div id="adCarouselFrame" class="w-full aspect-video relative rounded-2xl overflow-hidden shadow-lg border border-white/10 bg-black select-none">
+        <div class="w-full h-full relative overflow-hidden flex items-center justify-center cursor-pointer" onclick="handleAdDealClick(1)">
+          <img src="https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80" alt="Special Offer" class="w-full h-full object-cover pointer-events-none select-none" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CATEGORY PILLS ROW -->
+  <div id="categoryBar" class="max-w-xl mx-auto px-3 py-1 mb-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+
+  <!-- HORIZONTAL BIKE BRAND CATEGORY STRIP -->
+  <div id="brandStrip" class="max-w-xl mx-auto px-3 py-1.5 mb-2.5 flex items-center gap-2.5 overflow-x-auto no-scrollbar"></div>
 
   <!-- HIDDEN FILE INPUTS -->
   <input type="file" id="visualCameraFile" accept="image/*" capture="environment" class="hidden" onchange="handleVisualSearch(event)" />
   <input type="file" id="visualSearchFile" accept="image/*" class="hidden" onchange="handleVisualSearch(event)" />
   <input type="file" id="adminPhotoFile" accept="image/*" class="hidden" onchange="handleAdminPhoto(event)" />
+  <input type="file" id="adMediaFileInputImage" accept="image/*" class="hidden" onchange="handleAdMediaFilePicked(event, 'image')" />
+  <input type="file" id="adMediaFileInputVideo" accept="video/mp4,video/webm,video/quicktime,video/*" class="hidden" onchange="handleAdMediaFilePicked(event, 'video')" />
+  <input type="file" id="adReplaceMediaInput" accept="image/*,video/*" class="hidden" onchange="handleAdReplaceMediaPicked(event)" />
+  <input type="file" id="brandLogoFileInput" accept="image/png,image/webp,image/jpeg,image/svg+xml" class="hidden" onchange="handleBrandLogoFilePicked(event)" />
+  <input type="file" id="brandReplaceLogoFileInput" accept="image/png,image/webp,image/jpeg,image/svg+xml" class="hidden" onchange="handleBrandReplaceLogoFilePicked(event)" />
 
   <!-- MAIN CATALOG -->
-  <main class="max-w-xl mx-auto px-3 pt-3">
+  <main id="mainContainer" class="max-w-xl mx-auto px-3 pb-[74px]">
     <!-- ADMIN CATEGORY ORDER SLIDER (VISIBLE ONLY IN ADMIN PRODUCTS TAB) -->
     <section id="adminCatOrderStrip" class="hidden bg-white rounded-xl p-2.5 mb-3 border border-amber-200 shadow-xs space-y-2">
       <div class="flex items-center justify-between gap-2">
@@ -149,31 +192,68 @@
       <div id="adminCatOrderList" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"></div>
     </section>
 
-    <div id="catalogToolbar" class="bg-white rounded-xl p-2.5 mb-3 border flex items-center justify-between">
-      <span id="countBadge" class="bg-red-50 text-red-700 text-xs font-extrabold px-2.5 py-1 rounded-lg">38 Items</span>
-      <div class="flex bg-gray-100 p-0.5 rounded-lg text-xs">
-        <button id="btnCards" onclick="setView('cards')" class="px-2.5 py-1 rounded-md font-bold bg-white shadow-sm">Cards</button>
-        <button id="btnList" onclick="setView('list')" class="px-2.5 py-1 rounded-md font-semibold text-gray-600">Rate List</button>
+    <!-- POPULAR PRODUCTS HEADER ROW -->
+    <div id="popularHeaderRow" class="flex items-center justify-between mb-2 px-0.5">
+      <div class="bg-[#dc2626] text-white text-xs font-bold px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-xs">
+        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+        </svg>
+        <span>Popular Products</span>
+      </div>
+      <button type="button" onclick="viewAllProducts()" class="text-xs font-bold text-[#051329] hover:text-[#dc2626] transition-colors flex items-center gap-1 cursor-pointer">
+        <span>View All</span>
+        <span class="text-sm font-extrabold">→</span>
+      </button>
+    </div>
+
+    <div id="catalogToolbar" class="bg-white rounded-xl py-1 px-3 mb-1.5 border border-slate-200 shadow-xs flex items-center justify-between gap-2">
+      <span id="countBadge" class="bg-red-50 text-red-600 border border-red-200 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0">38 Items</span>
+      <div class="flex items-center gap-1.5">
+        <!-- Compact red/dark pill button "Download PDF" (visible when Rate List is active) -->
+        <button id="downloadRateListPdfBtn" type="button" onclick="downloadRateListPdf()" class="hidden bg-[#dc2626] hover:bg-red-700 active:scale-95 text-white text-xs font-bold px-2.5 py-1 rounded-full transition-all shadow-2xs items-center gap-1.5 cursor-pointer shrink-0">
+          <svg id="downloadRateListPdfIcon" class="w-3.5 h-3.5 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z"/>
+            <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z"/>
+          </svg>
+          <span id="downloadRateListPdfText">Download PDF</span>
+        </button>
+
+        <div class="flex bg-slate-100 p-0.5 rounded-lg text-xs shrink-0">
+          <button id="btnCards" onclick="setView('cards')" class="px-2.5 py-0.5 rounded-md font-bold bg-[#051329] text-white shadow-xs text-xs">Cards</button>
+          <button id="btnList" onclick="setView('list')" class="px-2.5 py-0.5 rounded-md font-semibold text-slate-600 hover:text-slate-900 text-xs">Rate List</button>
+        </div>
       </div>
     </div>
 
+    <div id="offersBanner" class="hidden mb-3"></div>
     <div id="visualSearchBanner" class="hidden mb-3"></div>
     <div id="catalogBox" class="space-y-3"></div>
 
-    <!-- ADMIN CUSTOMERS & ORDERS PANEL -->
-    <section id="adminCrmBox" class="hidden space-y-3">
-      <div class="bg-white rounded-xl p-2.5 border flex items-center justify-between gap-2">
-        <div class="flex bg-gray-100 p-0.5 rounded-lg text-xs">
-          <button id="crmTabOrders" type="button" onclick="setCrmSubTab('orders')" class="px-3 py-1 rounded-md font-bold bg-white shadow-sm">Orders</button>
-          <button id="crmTabCustomers" type="button" onclick="setCrmSubTab('customers')" class="px-3 py-1 rounded-md font-semibold text-gray-600">Customers</button>
+    <!-- 5 ADMIN TAB SECTIONS (SHOWN ONLY WHEN ADMIN IS ACTIVE) -->
+    <div id="adminWorkspaceWrap" class="hidden min-h-screen bg-[#0b1120] text-white space-y-4">
+      <section id="adminDashboardBox" class="hidden space-y-4"></section>
+      <section id="adminProductsBox" class="hidden space-y-3"></section>
+      <section id="adminCrmBox" class="hidden space-y-3">
+        <div class="bg-[#111827] rounded-xl p-2.5 border border-slate-800 flex items-center justify-between gap-2 shadow-md">
+          <div class="flex bg-black/40 border border-slate-800 p-0.5 rounded-lg text-xs">
+            <button id="crmTabOrders" type="button" onclick="setCrmSubTab('orders')" class="px-3 py-1 rounded-md font-bold bg-amber-400 text-gray-950 shadow-sm transition-all cursor-pointer">Orders</button>
+            <button id="crmTabCustomers" type="button" onclick="setCrmSubTab('customers')" class="px-3 py-1 rounded-md font-semibold text-gray-400 hover:text-white transition-all cursor-pointer">Customers</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="adminClearOrdersBtn" type="button" onclick="clearAdminTestOrders(event)" class="bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1">🗑️ Clear Test Orders</button>
+            <button type="button" onclick="loadAdminCrmData(true)" class="bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg border border-slate-700 transition-colors cursor-pointer">↻ Refresh</button>
+          </div>
         </div>
-        <button type="button" onclick="loadAdminCrmData(true)" class="bg-gray-900 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg">↻ Refresh</button>
-      </div>
-      <div id="crmContent" class="space-y-3"></div>
-    </section>
+        <div id="crmContent" class="space-y-3"></div>
+      </section>
+      <section id="adminAdsBox" class="hidden space-y-3">
+        <div id="adminAdsManagerContent" class="space-y-3"></div>
+      </section>
+      <section id="adminSettingsBox" class="hidden space-y-3"></section>
+    </div>
 
     <!-- FOOTER -->
-    <footer class="mt-6 mb-3 bg-[#141518] text-white rounded-2xl p-4 text-center">
+    <footer id="customerFooter" class="mt-6 mb-3 bg-[#141518] text-white rounded-2xl p-4 text-center">
       <div class="text-xs font-extrabold">GHUMO BIKE STORE • FARIDABAD</div>
       <p class="text-[11px] text-gray-400 mt-1">Wholesale &amp; Retail • Cash &amp; UPI • Closed Fridays</p>
       <p class="text-xs font-bold text-emerald-400 mt-1">Call &amp; WhatsApp: +91 96254 89457</p>
@@ -181,7 +261,7 @@
   </main>
 
   <!-- STICKY CART BAR -->
-  <div id="cartBar" class="hidden fixed bottom-3 left-3 right-3 max-w-xl mx-auto z-30 bg-[#141518] text-white rounded-2xl p-3 shadow-xl flex items-center justify-between gap-2 border border-white/10">
+  <div id="cartBar" class="hidden fixed bottom-16 left-3 right-3 max-w-xl mx-auto z-30 bg-[#141518] text-white rounded-2xl p-3 shadow-xl flex items-center justify-between gap-2 border border-white/10">
     <button type="button" onclick="openCartDrawer()" class="text-left min-w-0 flex-1">
       <div id="cartBarCount" class="text-[10px] text-gray-300 font-bold uppercase tracking-wide">0 Products • 0 Pcs • Tap to View Cart</div>
       <div id="cartSummary" class="text-sm font-extrabold text-white">Grand Total: ₹0</div>
@@ -191,6 +271,82 @@
       <button type="button" onclick="openCheckout(false)" class="bg-green-600 hover:bg-green-700 text-white text-xs font-extrabold px-3.5 py-2.5 rounded-xl">Place Order →</button>
     </div>
   </div>
+
+  <!-- CUSTOMER STICKY BOTTOM NAVIGATION BAR -->
+  <nav id="customerBottomNav" class="fixed bottom-0 inset-x-0 z-50 bg-white border-t border-slate-200/90 h-16 px-1 max-w-xl mx-auto flex items-center justify-around shadow-[0_-2px_10px_rgba(0,0,0,0.04)]">
+    <!-- Home Tab -->
+    <button type="button" id="cNav_home" data-tab="home" onclick="handleCustomerNav('home')" class="relative flex-1 h-full py-1.5 flex flex-col items-center justify-center cursor-pointer transition-colors text-[#dc2626]">
+      <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>
+      </svg>
+      <span class="text-[11px] font-bold leading-none mt-1">Home</span>
+      <div class="cnav-indicator absolute bottom-0 left-1/2 -translate-x-1/2 h-[3px] w-12 bg-[#dc2626] rounded-t-full"></div>
+    </button>
+
+    <!-- Categories Tab -->
+    <button type="button" id="cNav_categories" data-tab="categories" onclick="handleCustomerNav('categories')" class="relative flex-1 h-full py-1.5 flex flex-col items-center justify-center cursor-pointer transition-colors text-slate-700 hover:text-slate-900">
+      <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z"/>
+      </svg>
+      <span class="text-[11px] font-bold leading-none mt-1">Categories</span>
+    </button>
+
+    <!-- Offers Tab -->
+    <button type="button" id="cNav_offers" data-tab="offers" onclick="handleCustomerNav('offers')" class="relative flex-1 h-full py-1.5 flex flex-col items-center justify-center cursor-pointer transition-colors text-slate-700 hover:text-slate-900">
+      <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/>
+        <circle cx="9" cy="9.5" r="1.2" fill="currentColor"/>
+        <circle cx="15" cy="14.5" r="1.2" fill="currentColor"/>
+        <line x1="15" y1="9" x2="9" y2="15" stroke-width="2.2"/>
+      </svg>
+      <span class="text-[11px] font-bold leading-none mt-1">Offers</span>
+    </button>
+
+    <!-- My Orders Tab -->
+    <button type="button" id="cNav_orders" data-tab="orders" onclick="handleCustomerNav('orders')" class="relative flex-1 h-full py-1.5 flex flex-col items-center justify-center cursor-pointer transition-colors text-slate-700 hover:text-slate-900">
+      <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+        <path d="m3.3 7 8.7 5 8.7-5"/>
+        <path d="M12 22V12"/>
+      </svg>
+      <span class="text-[11px] font-bold leading-none mt-1">My Orders</span>
+    </button>
+
+    <!-- Profile Tab -->
+    <button type="button" id="cNav_profile" data-tab="profile" onclick="handleCustomerNav('profile')" class="relative flex-1 h-full py-1.5 flex flex-col items-center justify-center cursor-pointer transition-colors text-slate-700 hover:text-slate-900">
+      <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+        <circle cx="12" cy="7" r="4"/>
+      </svg>
+      <span class="text-[11px] font-bold leading-none mt-1">Profile</span>
+    </button>
+  </nav>
+
+  <!-- ADMIN STICKY BOTTOM NAVIGATION BAR (SHOWN ONLY IN ADMIN MODE) -->
+  <nav id="adminBottomNav" class="hidden fixed bottom-0 inset-x-0 z-40 bg-[#0b1120]/95 backdrop-blur-md border-t border-slate-800 max-w-xl mx-auto shadow-2xl">
+    <div class="grid grid-cols-5 py-2 px-1 text-center">
+      <button type="button" onclick="setAdminTab('dashboard')" id="bNav_dashboard" class="flex flex-col items-center justify-center gap-0.5 py-1 text-amber-400 font-extrabold cursor-pointer transition-colors">
+        <span class="text-base">📊</span>
+        <span class="text-[10px] tracking-tight">Dashboard</span>
+      </button>
+      <button type="button" onclick="setAdminTab('products')" id="bNav_products" class="flex flex-col items-center justify-center gap-0.5 py-1 text-gray-400 hover:text-white font-bold cursor-pointer transition-colors">
+        <span class="text-base">📦</span>
+        <span class="text-[10px] tracking-tight">Products</span>
+      </button>
+      <button type="button" onclick="setAdminTab('orders')" id="bNav_orders" class="flex flex-col items-center justify-center gap-0.5 py-1 text-gray-400 hover:text-white font-bold cursor-pointer transition-colors">
+        <span class="text-base">🛍️</span>
+        <span class="text-[10px] tracking-tight">Orders</span>
+      </button>
+      <button type="button" onclick="setAdminTab('ads')" id="bNav_ads" class="flex flex-col items-center justify-center gap-0.5 py-1 text-gray-400 hover:text-white font-bold cursor-pointer transition-colors">
+        <span class="text-base">📢</span>
+        <span class="text-[10px] tracking-tight">Ads/Banners</span>
+      </button>
+      <button type="button" onclick="setAdminTab('settings')" id="bNav_settings" class="flex flex-col items-center justify-center gap-0.5 py-1 text-gray-400 hover:text-white font-bold cursor-pointer transition-colors">
+        <span class="text-base">⚙️</span>
+        <span class="text-[10px] tracking-tight">Settings</span>
+      </button>
+    </div>
+  </nav>
 
   <!-- ADMIN LOGIN MODAL (SUPABASE AUTH) -->
   <div id="loginModal" onclick="if(event.target===this) closeLoginModal()" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
@@ -353,17 +509,22 @@
   </div>
 
   <!-- CART SUMMARY DRAWER / MODAL (CUSTOMER MODE) -->
-  <div id="cartDrawerModal" onclick="if(event.target===this) closeCartDrawer()" class="hidden fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center">
-    <div class="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl p-4 space-y-3 max-h-[88vh] flex flex-col shadow-2xl">
-      <div class="flex justify-between items-center border-b pb-2.5 shrink-0">
+  <div id="cartDrawerModal" onclick="if(event.target===this) closeCartDrawer()" class="hidden fixed inset-0 z-40 bg-black/60 flex items-end justify-center pb-20 px-3">
+    <div class="bg-white rounded-2xl border border-blue-200/90 shadow-[0_14px_38px_rgba(30,64,175,0.28)] max-h-[74vh] w-full max-w-lg flex flex-col overflow-hidden">
+      <!-- Title Bar (shrink-0) -->
+      <div class="flex justify-between items-center border-b border-slate-100 px-4 py-3 shrink-0">
         <div>
           <h2 class="text-sm font-extrabold text-gray-900">Shopping Cart</h2>
           <p id="cartDrawerSubtitle" class="text-[11px] text-gray-500 font-semibold">0 products • 0 pcs</p>
         </div>
-        <button type="button" onclick="closeCartDrawer()" aria-label="Close cart" class="w-8 h-8 rounded-lg bg-gray-100 text-gray-600 font-bold text-xs flex items-center justify-center">✕</button>
+        <button type="button" onclick="closeCartDrawer()" aria-label="Close cart" class="w-8 h-8 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold text-xs flex items-center justify-center transition-colors">✕</button>
       </div>
-      <div id="cartDrawerList" class="space-y-2.5 overflow-y-auto flex-1 pr-0.5"></div>
-      <div id="cartDrawerFooter" class="hidden border-t pt-3 space-y-2.5 shrink-0">
+
+      <!-- Middle Scrollable Body -->
+      <div id="cartDrawerList" class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-2 space-y-2.5"></div>
+
+      <!-- Bottom Fixed Action/Totals Bar (shrink-0 border-t border-slate-100) -->
+      <div id="cartDrawerFooter" class="hidden shrink-0 border-t border-slate-100 p-3.5 space-y-2.5 bg-white">
         <div class="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 space-y-1.5">
           <div class="flex items-center justify-between text-xs text-gray-600">
             <span>Total Products</span>
@@ -388,63 +549,71 @@
   </div>
 
   <!-- CHECKOUT MODAL -->
-  <div id="checkoutModal" onclick="if(event.target===this && !isSubmittingOrder) closeCheckout()" class="hidden fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center">
-    <div class="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl p-4 space-y-2.5 max-h-[90vh] overflow-y-auto">
-      <div class="flex justify-between items-center border-b pb-2">
-        <h2 id="checkoutModalTitle" class="text-sm font-extrabold">WhatsApp Order Details</h2>
-        <button type="button" onclick="if(!isSubmittingOrder) closeCheckout()" aria-label="Close checkout" class="font-bold text-gray-500">✕</button>
+  <div id="checkoutModal" onclick="if(event.target===this && !isSubmittingOrder) closeCheckout()" class="hidden fixed inset-0 z-40 bg-black/60 flex items-end justify-center pb-20 px-3">
+    <div class="bg-white rounded-2xl border border-blue-200/90 shadow-[0_14px_38px_rgba(30,64,175,0.28)] max-h-[74vh] w-full max-w-lg flex flex-col overflow-hidden">
+      <!-- Title Bar (shrink-0) -->
+      <div class="flex justify-between items-center border-b border-slate-100 px-4 py-3 shrink-0">
+        <h2 id="checkoutModalTitle" class="text-sm font-extrabold text-gray-900">WhatsApp Order Details</h2>
+        <button type="button" onclick="if(!isSubmittingOrder) closeCheckout()" aria-label="Close checkout" class="w-8 h-8 rounded-lg bg-gray-100 hover:bg-gray-200 font-bold text-gray-500 text-xs flex items-center justify-center transition-colors">✕</button>
       </div>
 
       <!-- MAIN CHECKOUT CONTENT (FORM & ITEMS) -->
-      <div id="checkoutBodyContent" class="space-y-2.5">
-        <!-- SAVED DETAILS SUMMARY VIEW (RETURNING CUSTOMERS) -->
-        <div id="checkoutSavedCard" class="hidden bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-extrabold text-gray-900 uppercase tracking-wide">Saved Delivery Details</span>
-            <button type="button" onclick="switchCheckoutToEdit()" class="text-[11px] font-extrabold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">Edit Details</button>
+      <div id="checkoutBodyContent" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <!-- Middle Scrollable Body -->
+        <div class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-2 space-y-2.5">
+          <!-- SAVED DETAILS SUMMARY VIEW (RETURNING CUSTOMERS) -->
+          <div id="checkoutSavedCard" class="hidden bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold text-gray-900 uppercase tracking-wide">Saved Delivery Details</span>
+              <button type="button" onclick="switchCheckoutToEdit()" class="text-[11px] font-extrabold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">Edit Details</button>
+            </div>
+            <div id="checkoutSavedDetailsBody" class="text-xs text-gray-700 space-y-0.5 leading-relaxed"></div>
           </div>
-          <div id="checkoutSavedDetailsBody" class="text-xs text-gray-700 space-y-0.5 leading-relaxed"></div>
+
+          <!-- CUSTOMER DETAILS FORM (FIRST-TIME OR EDITING) -->
+          <div id="checkoutFormFields" class="space-y-2">
+            <div id="checkoutBackToSummaryWrap" class="hidden flex justify-end">
+              <button type="button" onclick="switchCheckoutToSummary()" class="text-[11px] font-bold text-gray-600 underline">← Back to Saved Summary</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input id="cName" type="text" required placeholder="Customer Name *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
+              <input id="cPhone" type="tel" required placeholder="Mobile Number *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
+            </div>
+            <input id="cShop" type="text" required placeholder="Shop Name / Number *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
+            <textarea id="cAddress" rows="2" required placeholder="Full Address *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs resize-none"></textarea>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="cArea" type="text" required placeholder="Area / Locality *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
+              <input id="cPin" type="text" inputmode="numeric" maxlength="6" required placeholder="Pin Code *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
+            </div>
+          </div>
+
+          <p id="checkoutErr" class="hidden text-xs text-red-600 font-bold"></p>
+          <div id="checkoutStatusBox" class="hidden rounded-xl p-3 text-xs space-y-2"></div>
+          <div id="checkoutItems" class="space-y-1.5 text-xs border-t pt-2"></div>
         </div>
 
-        <!-- CUSTOMER DETAILS FORM (FIRST-TIME OR EDITING) -->
-        <div id="checkoutFormFields" class="space-y-2">
-          <div id="checkoutBackToSummaryWrap" class="hidden flex justify-end">
-            <button type="button" onclick="switchCheckoutToSummary()" class="text-[11px] font-bold text-gray-600 underline">← Back to Saved Summary</button>
+        <!-- Bottom Fixed Action/Totals Bar (shrink-0 border-t border-slate-100) -->
+        <div class="shrink-0 border-t border-slate-100 p-3.5 space-y-2 bg-white">
+          <div id="checkoutTotalRow" class="bg-red-50 border border-red-100 px-3 py-2 rounded-xl space-y-1">
+            <div class="flex justify-between items-center text-xs text-gray-700 font-semibold">
+              <span id="checkoutItemsCountLabel">Subtotal (0 products • 0 pcs)</span>
+              <span id="checkoutSubtotalAmt">₹0</span>
+            </div>
+            <div class="flex justify-between items-center text-sm font-extrabold text-gray-900 border-t border-red-200/70 pt-1">
+              <span>Grand Total</span>
+              <span id="checkoutTotalAmt" class="text-red-600">₹0</span>
+            </div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input id="cName" type="text" required placeholder="Customer Name *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
-            <input id="cPhone" type="tel" required placeholder="Mobile Number *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
+          <button id="sendOrderBtn" type="button" onclick="sendWhatsAppOrder()" class="w-full bg-green-600 hover:bg-green-700 text-white font-extrabold text-xs py-3 rounded-xl shadow-sm">💬 Place Order on WhatsApp</button>
+          <div id="checkoutSecondaryActions" class="flex items-center gap-2">
+            <button type="button" onclick="closeCheckout()" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs py-2.5 rounded-xl">← Continue Shopping</button>
+            <button id="checkoutEditCartBtn" type="button" onclick="backToCartFromCheckout()" class="px-3.5 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-bold text-xs">Edit Cart</button>
           </div>
-          <input id="cShop" type="text" required placeholder="Shop Name / Number *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
-          <textarea id="cAddress" rows="2" required placeholder="Full Address *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs resize-none"></textarea>
-          <div class="grid grid-cols-2 gap-2">
-            <input id="cArea" type="text" required placeholder="Area / Locality *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
-            <input id="cPin" type="text" inputmode="numeric" maxlength="6" required placeholder="Pin Code *" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-xs" />
-          </div>
-        </div>
-
-        <p id="checkoutErr" class="hidden text-xs text-red-600 font-bold"></p>
-        <div id="checkoutStatusBox" class="hidden rounded-xl p-3 text-xs space-y-2"></div>
-        <div id="checkoutItems" class="space-y-1.5 text-xs border-t pt-2"></div>
-        <div id="checkoutTotalRow" class="bg-red-50 border border-red-100 px-3 py-2.5 rounded-xl space-y-1">
-          <div class="flex justify-between items-center text-xs text-gray-700 font-semibold">
-            <span id="checkoutItemsCountLabel">Subtotal (0 products • 0 pcs)</span>
-            <span id="checkoutSubtotalAmt">₹0</span>
-          </div>
-          <div class="flex justify-between items-center text-sm font-extrabold text-gray-900 border-t border-red-200/70 pt-1">
-            <span>Grand Total</span>
-            <span id="checkoutTotalAmt" class="text-red-600">₹0</span>
-          </div>
-        </div>
-        <button id="sendOrderBtn" type="button" onclick="sendWhatsAppOrder()" class="w-full bg-green-600 hover:bg-green-700 text-white font-extrabold text-xs py-3 rounded-xl shadow-sm">💬 Place Order on WhatsApp</button>
-        <div id="checkoutSecondaryActions" class="flex items-center gap-2">
-          <button type="button" onclick="closeCheckout()" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs py-2.5 rounded-xl">← Continue Shopping</button>
-          <button id="checkoutEditCartBtn" type="button" onclick="backToCartFromCheckout()" class="px-3.5 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-bold text-xs">Edit Cart</button>
         </div>
       </div>
 
       <!-- SUCCESS CONFIRMATION VIEW (ORDER SUBMITTED) -->
-      <div id="checkoutSuccessCard" class="hidden text-center py-2 space-y-3.5">
+      <div id="checkoutSuccessCard" class="hidden flex-1 overflow-y-auto overscroll-contain p-4 text-center space-y-3.5">
         <div class="relative w-16 h-16 mx-auto flex items-center justify-center">
           <span class="absolute inset-0 rounded-full bg-emerald-100 animate-ping opacity-60"></span>
           <div class="relative w-16 h-16 rounded-full bg-gradient-to-tr from-emerald-500 to-green-600 text-white flex items-center justify-center shadow-lg">
@@ -490,6 +659,457 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- MY ORDERS MODAL / DRAWER (CUSTOMER MODE) -->
+  <div id="myOrdersModal" onclick="if(event.target===this) closeMyOrdersModal()" class="hidden fixed inset-0 z-40 bg-black/60 flex items-end justify-center pb-20 px-3">
+    <div class="bg-white rounded-2xl border border-blue-200/90 shadow-[0_14px_38px_rgba(30,64,175,0.28)] max-h-[78vh] w-full max-w-lg flex flex-col overflow-hidden">
+      <!-- Title Bar (shrink-0) -->
+      <div class="flex justify-between items-center border-b border-slate-100 px-4 py-3 shrink-0 bg-white">
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-base">📦</span>
+            <h2 class="text-sm font-extrabold text-gray-900">My Orders</h2>
+          </div>
+          <p id="myOrdersSubtitle" class="text-[11px] text-gray-500 font-semibold mt-0.5">Order tracking &amp; purchase history</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="clearMyOrdersBtn" onclick="clearMyOrderHistory(event)" class="hidden text-[11px] text-rose-500 hover:text-rose-700 hover:bg-rose-50 font-bold px-2.5 py-1 rounded-lg border border-rose-200 transition-colors cursor-pointer">Clear History</button>
+          <button type="button" onclick="closeMyOrdersModal()" aria-label="Close orders modal" class="w-8 h-8 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold text-xs flex items-center justify-center transition-colors cursor-pointer">✕</button>
+        </div>
+      </div>
+
+      <!-- Middle Scrollable Body -->
+      <div id="myOrdersList" class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3 bg-slate-50/60"></div>
+
+      <!-- Bottom Fixed Action Bar -->
+      <div class="shrink-0 border-t border-slate-100 p-3 bg-white flex items-center gap-2">
+        <button type="button" onclick="closeMyOrdersModal(); viewAllProducts();" class="flex-1 bg-gray-900 hover:bg-black text-white text-xs font-extrabold py-2.5 rounded-xl transition-colors cursor-pointer">← Browse All Parts</button>
+        <button type="button" onclick="closeMyOrdersModal()" class="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50 text-xs font-bold transition-colors cursor-pointer">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOMER PROFILE MODAL / DRAWER (WHATSAPP PROFILE-STYLE) -->
+  <div id="customerProfileModal" onclick="if(event.target===this) closeCustomerProfileModal()" class="hidden fixed inset-0 z-40 bg-black/60 pt-[134px] pb-[74px] px-3 flex items-center justify-center">
+    <div class="bg-white rounded-2xl border border-blue-200/90 shadow-[0_14px_38px_rgba(30,64,175,0.28)] shadow-xl max-h-full w-full max-w-lg flex flex-col overflow-hidden">
+      
+      <!-- MAIN E-COMMERCE PROFILE VIEW -->
+      <div id="profMainView" class="flex flex-col h-full overflow-y-auto overscroll-contain pt-4 pb-24 px-3.5 space-y-3 bg-slate-50/70">
+        
+        <!-- 1. TOP ACCOUNT HERO CARD -->
+        <div class="relative bg-gradient-to-r from-slate-900 via-slate-850 to-slate-800 text-white rounded-2xl p-4 shadow-md border border-slate-700/60 h-auto">
+          <!-- Subtle ambient glow -->
+          <div class="absolute right-0 bottom-0 w-24 h-24 bg-amber-400/10 rounded-full blur-xl pointer-events-none"></div>
+
+          <!-- Clean flex layout: Left (Avatar + Vertical stack) & Right (Edit Profile pill) -->
+          <div class="flex items-center justify-between gap-3 relative z-10">
+            <!-- Left group: Circular SS avatar & vertical stack -->
+            <div class="flex items-center gap-3 min-w-0">
+              <!-- Circular User Avatar (w-11 h-11 shrink-0) -->
+              <div id="profAvatarContainer" class="w-11 h-11 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 border-2 border-amber-300/80 flex items-center justify-center text-slate-950 font-black text-sm shadow-sm shrink-0 overflow-hidden select-none">
+                <img id="profAvatarImg" src="" alt="Profile Photo" class="hidden w-full h-full object-cover">
+                <span id="profAvatarInitials" class="tracking-tight uppercase">G</span>
+                <svg id="profAvatarPlaceholder" class="hidden w-6 h-6 fill-slate-950" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
+                </svg>
+              </div>
+
+              <!-- Vertical Stack containing Name, Phone, and Verified Buyer badge neatly BELOW phone -->
+              <div class="flex flex-col gap-0.5 min-w-0">
+                <h3 id="profDisplayName" class="text-sm font-extrabold text-white truncate leading-tight">Guest Customer</h3>
+                <p id="profDisplayPhone" class="text-xs text-slate-300 font-medium truncate leading-tight">+91 Not specified</p>
+                <div class="flex items-center gap-2 mt-0.5">
+                  <span class="inline-flex items-center gap-1 bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-2xs shrink-0">
+                    <span>✨</span>
+                    <span>Verified Buyer</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right side: Clean Edit Profile pill button (replaces round X button) -->
+            <button type="button" onclick="openProfileSubView('address'); toggleEditProfileAddress(true);" class="shrink-0 bg-white/15 hover:bg-white/25 active:scale-95 text-white text-xs font-medium px-3 py-1.5 rounded-full border border-white/20 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs">
+              <span>✏️</span>
+              <span>Edit Profile</span>
+            </button>
+          </div>
+
+          <!-- Bottom subtle ID & Close link -->
+          <div class="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-300 relative z-10">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+              <span class="font-medium truncate">GHUMO Member</span>
+              <span class="text-slate-500">•</span>
+              <span class="font-mono text-[10px] text-slate-400 flex items-center gap-1 truncate">
+                <span>ID:</span>
+                <span id="profileCustIdText" class="font-bold text-slate-200">GBS-XXXXXX</span>
+                <button type="button" onclick="copyCustomerId()" id="copyCustIdBtn" title="Copy Customer ID" class="text-amber-400 hover:text-amber-300 cursor-pointer text-[10px] font-bold">📋</button>
+              </span>
+            </div>
+            <button type="button" onclick="closeCustomerProfileModal()" class="text-slate-400 hover:text-white text-xs font-medium transition-colors cursor-pointer flex items-center gap-1 shrink-0 ml-2">
+              <span>Close</span>
+              <span class="text-[10px]">✕</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. 2x2 QUICK ACTION GRID (FLIPKART/MEESHO STYLE) -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <!-- Card 1: My Orders -->
+          <button type="button" onclick="openProfileSubView('orders')" class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-white text-left shadow-xs hover:border-blue-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer group">
+            <div class="w-9 h-9 rounded-lg shrink-0 flex items-center justify-center bg-blue-50 text-blue-600 text-lg group-hover:scale-105 transition-transform">
+              📦
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-slate-900 whitespace-nowrap group-hover:text-blue-600 transition-colors">My Orders</div>
+              <div id="profOrdersGridCount" class="text-[11px] text-slate-500 truncate mt-0.5">0 Orders</div>
+            </div>
+          </button>
+
+          <!-- Card 2: Saved Address -->
+          <button type="button" onclick="openProfileAddressEdit()" class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-white text-left shadow-xs hover:border-amber-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer group">
+            <div class="w-9 h-9 rounded-lg shrink-0 flex items-center justify-center bg-amber-50 text-amber-600 text-lg group-hover:scale-105 transition-transform">
+              📍
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-slate-900 whitespace-nowrap group-hover:text-amber-600 transition-colors">Saved Address</div>
+              <div class="text-[11px] text-slate-500 truncate mt-0.5">Edit / View</div>
+            </div>
+          </button>
+
+          <!-- Card 3: Wishlist / Saved Parts -->
+          <button type="button" onclick="handleProfileWishlistClick()" class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-white text-left shadow-xs hover:border-rose-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer group">
+            <div class="w-9 h-9 rounded-lg shrink-0 flex items-center justify-center bg-rose-50 text-rose-500 text-lg group-hover:scale-105 transition-transform">
+              ❤️
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-slate-900 whitespace-nowrap group-hover:text-red-600 transition-colors">Wishlist</div>
+              <div id="profWishlistCount" class="text-[11px] text-slate-500 truncate mt-0.5">0 Saved</div>
+            </div>
+          </button>
+
+          <!-- Card 4: Help & WhatsApp -->
+          <a id="profHelpWaBtn" href="https://wa.me/919625489457" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-white text-left shadow-xs hover:border-emerald-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer group">
+            <div class="w-9 h-9 rounded-lg shrink-0 flex items-center justify-center bg-emerald-50 text-emerald-600 text-lg group-hover:scale-105 transition-transform">
+              💬
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-slate-900 whitespace-nowrap group-hover:text-emerald-600 transition-colors">Help &amp; WhatsApp</div>
+              <div class="text-[11px] text-slate-500 truncate mt-0.5">Instant Support</div>
+            </div>
+          </a>
+        </div>
+
+        <!-- 3. DELIVERY ADDRESS SUMMARY CARD -->
+        <div class="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div class="flex items-center gap-1.5">
+              <span class="text-sm">📍</span>
+              <span class="text-xs font-extrabold text-slate-900">Delivery Address</span>
+            </div>
+            <button type="button" onclick="openProfileAddressEdit()" class="text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors cursor-pointer flex items-center gap-1">
+              <span>Change</span>
+              <span>›</span>
+            </button>
+          </div>
+          <div class="pt-2 text-xs">
+            <div id="profSummaryNamePhone" class="font-bold text-slate-900">Customer</div>
+            <div id="profSummaryShop" class="text-[11px] text-slate-600 font-medium mt-0.5 hidden"></div>
+            <p id="profSummaryAddress" class="text-slate-600 mt-1 leading-relaxed text-xs">No delivery address saved yet. Tap 'Change' to add address.</p>
+          </div>
+        </div>
+
+        <!-- 4. STORE INFO & QUICK LINKS LIST -->
+        <div class="rounded-xl border border-slate-200/90 bg-white divide-y divide-slate-100 overflow-hidden shadow-xs">
+          <!-- A. Bulk / Mechanic Rate Inquiry -->
+          <a href="https://wa.me/919625489457?text=Hello%20GHUMO%20BIKE%20STORE,%20I%20am%20a%20mechanic/workshop%20owner%20and%20want%20wholesale%20spare%20parts%20rates." target="_blank" rel="noopener noreferrer" class="w-full p-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer text-left group">
+            <div class="flex items-center gap-3 min-w-0 pr-2">
+              <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center text-sm shrink-0">
+                🛠️
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-slate-900 group-hover:text-amber-700 transition-colors">Bulk / Mechanic Rate Inquiry</div>
+                <div class="text-[11px] text-slate-500 font-medium truncate mt-0.5">Special wholesale pricing for workshops &amp; retailers</div>
+              </div>
+            </div>
+            <span class="text-slate-400 group-hover:text-slate-600 font-bold text-base leading-none shrink-0">›</span>
+          </a>
+
+          <!-- B. Shipping & Return Policy (Expandable) -->
+          <div>
+            <button type="button" onclick="toggleProfilePolicyBox()" class="w-full p-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer text-left group">
+              <div class="flex items-center gap-3 min-w-0 pr-2">
+                <div class="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center text-sm shrink-0">
+                  🛡️
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-900 group-hover:text-blue-700 transition-colors">Shipping &amp; Return Policy</div>
+                  <div class="text-[11px] text-slate-500 font-medium truncate mt-0.5">Same-day dispatch, 100% genuine parts guarantee</div>
+                </div>
+              </div>
+              <span id="profPolicyChevron" class="text-slate-400 group-hover:text-slate-600 font-bold text-xs leading-none shrink-0 transition-transform">▼</span>
+            </button>
+            <div id="profPolicyContent" class="hidden px-4 pb-3.5 pt-1 text-xs text-slate-600 space-y-2 bg-slate-50/70 border-t border-slate-100">
+              <div class="flex items-start gap-2">
+                <span class="text-sm shrink-0">🚚</span>
+                <div><b class="text-slate-900">Same-Day Dispatch:</b> Orders confirmed before 4:00 PM are packed and handed over to courier on the same day.</div>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-sm shrink-0">📦</span>
+                <div><b class="text-slate-900">Fast Delivery:</b> Same-day delivery in Faridabad &amp; Delhi NCR; 2-4 business days for all other Indian states.</div>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-sm shrink-0">🛡️</span>
+                <div><b class="text-slate-900">Genuine Guarantee:</b> 100% original OEM/OES certified spares sourced directly from authorized brand distributors.</div>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="text-sm shrink-0">🔄</span>
+                <div><b class="text-slate-900">Hassle-Free Replacement:</b> 7-day direct exchange or refund if you receive a damaged or incompatible part.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- C. Clear Local Cache / Reset Profile -->
+          <button type="button" id="profResetCacheBtn" onclick="handleProfileResetCache(event)" class="w-full p-3.5 flex items-center justify-between hover:bg-rose-50/70 transition-colors cursor-pointer text-left group">
+            <div class="flex items-center gap-3 min-w-0 pr-2">
+              <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-sm shrink-0">
+                🗑️
+              </div>
+              <div class="min-w-0">
+                <div id="profResetCacheTitle" class="text-xs font-bold text-rose-600 group-hover:text-rose-700 transition-colors">Clear Local Cache / Reset Profile</div>
+                <div id="profResetCacheSub" class="text-[11px] text-slate-400 font-medium truncate mt-0.5">Wipe saved name, address &amp; cached orders on this device</div>
+              </div>
+            </div>
+            <span class="text-rose-400 group-hover:text-rose-600 font-bold text-xs shrink-0">Reset</span>
+          </button>
+        </div>
+
+        <!-- Hidden Compatibility Elements for smooth JS reference without null errors -->
+        <span id="profOrdersBadge" class="hidden"></span>
+        <span id="profAddressSubtitle" class="hidden"></span>
+        <div id="profNameViewRow" class="hidden"></div>
+        <div id="profNameEditRow" class="hidden"><input id="profNameInlineInput" class="hidden"></div>
+        <a id="profileWaChatBtn" class="hidden" href="#"></a>
+
+      </div>
+
+      <!-- SUB-PANEL 1: MY ORDERS -->
+      <div id="profSubViewOrders" class="hidden flex-col h-full overflow-hidden">
+        <!-- Sub-Panel Header -->
+        <div class="flex justify-between items-center border-b border-slate-100 px-4 py-3 shrink-0 bg-white">
+          <button type="button" onclick="backToProfileMain()" class="text-xs font-extrabold text-blue-600 hover:text-blue-800 flex items-center gap-1.5 cursor-pointer">
+            <span>←</span>
+            <span>Back to Profile</span>
+          </button>
+          <div class="text-xs font-extrabold text-slate-900">My Orders</div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="profClearOrdersBtn" onclick="clearMyOrderHistory(event)" class="hidden text-[10px] text-rose-500 hover:text-rose-700 hover:bg-rose-50 font-bold px-2 py-0.5 rounded-md border border-rose-200 transition-colors cursor-pointer">Clear</button>
+            <button type="button" onclick="closeCustomerProfileModal()" class="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold text-xs flex items-center justify-center transition-colors cursor-pointer">✕</button>
+          </div>
+        </div>
+        <!-- Scrollable Orders Container -->
+        <div id="profOrdersListContainer" class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3 bg-slate-50/60">
+        </div>
+        <!-- Sub-Panel Footer -->
+        <div class="shrink-0 border-t border-slate-100 p-3 bg-white flex items-center gap-2">
+          <button type="button" onclick="closeCustomerProfileModal(); viewAllProducts();" class="flex-1 bg-gray-900 hover:bg-black text-white text-xs font-extrabold py-2.5 rounded-xl transition-colors cursor-pointer">Browse All Parts →</button>
+          <button type="button" onclick="backToProfileMain()" class="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50 text-xs font-bold transition-colors cursor-pointer">Back</button>
+        </div>
+      </div>
+
+      <!-- SUB-PANEL 2: CHAT SUPPORT -->
+      <div id="profSubViewChat" class="hidden flex-col h-full overflow-hidden">
+        <!-- Sub-Panel Header -->
+        <div class="flex justify-between items-center border-b border-slate-100 px-4 py-3 shrink-0 bg-white">
+          <button type="button" onclick="backToProfileMain()" class="text-xs font-extrabold text-emerald-600 hover:text-emerald-800 flex items-center gap-1.5 cursor-pointer">
+            <span>←</span>
+            <span>Back to Profile</span>
+          </button>
+          <div class="text-xs font-extrabold text-slate-900 flex items-center gap-1">
+            <span>💬</span>
+            <span>Chat Support</span>
+          </div>
+          <button type="button" onclick="closeCustomerProfileModal()" class="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold text-xs flex items-center justify-center transition-colors cursor-pointer">✕</button>
+        </div>
+
+        <!-- Chat Banner -->
+        <div class="bg-emerald-50 border-b border-emerald-100 px-4 py-2 flex items-center justify-between text-[11px] text-emerald-800 font-semibold shrink-0">
+          <span>WhatsApp Support: +91 96254 89457</span>
+          <span class="bg-emerald-200/70 text-emerald-900 text-[10px] font-extrabold px-1.5 py-0.2 rounded-full">Faridabad Store</span>
+        </div>
+
+        <!-- Chat Inquiries Scrollable List -->
+        <div id="profChatHistoryContainer" class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-2.5 bg-slate-50/60">
+        </div>
+
+        <!-- Chat Input & WhatsApp Send Action -->
+        <div class="shrink-0 border-t border-slate-100 p-3 bg-white space-y-2">
+          <div class="flex items-center gap-2">
+            <input type="text" id="profChatInput" placeholder="Type query (e.g. Splendor clutch plate)..." class="flex-1 bg-slate-50 border border-slate-300 focus:bg-white focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-slate-900 outline-hidden transition-colors" onkeydown="if(event.key==='Enter') sendProfileChatInquiry()">
+            <button type="button" onclick="sendProfileChatInquiry()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl transition-all shadow-xs flex items-center gap-1 cursor-pointer shrink-0">
+              <span>Send</span>
+              <span>💬</span>
+            </button>
+          </div>
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>Opens WhatsApp chat with your Customer ID</span>
+            <button type="button" onclick="backToProfileMain()" class="text-slate-600 hover:text-slate-900 font-bold">← Back</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-PANEL 3: VIEW & EDIT ADDRESS -->
+      <div id="profSubViewAddress" class="hidden flex-col h-full overflow-hidden">
+        <!-- Sub-Panel Header -->
+        <div class="flex justify-between items-center border-b border-slate-100 px-4 py-3 shrink-0 bg-white">
+          <button type="button" onclick="backToProfileMain()" class="text-xs font-extrabold text-amber-600 hover:text-amber-800 flex items-center gap-1.5 cursor-pointer">
+            <span>←</span>
+            <span>Back to Profile</span>
+          </button>
+          
+          <div class="flex items-center gap-2">
+            <div class="text-xs font-extrabold text-slate-900 flex items-center gap-1">
+              <span>📍</span>
+              <span>Saved Delivery Address</span>
+            </div>
+            <!-- Green checkmark confirmation badge -->
+            <div id="profAddressSavedBadge" class="hidden bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full text-xs font-semibold items-center gap-1 transition-all shadow-2xs">
+              <span class="font-bold">✓</span>
+              <span>Saved</span>
+            </div>
+          </div>
+
+          <button type="button" onclick="closeCustomerProfileModal()" class="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold text-xs flex items-center justify-center transition-colors cursor-pointer">✕</button>
+        </div>
+
+        <!-- Scrollable Address Section -->
+        <div class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3 bg-slate-50/50">
+          
+          <!-- State A: View Address Card -->
+          <div id="profAddrViewCard" class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <span class="text-xs font-extrabold text-slate-900">Delivery Details</span>
+              <button type="button" onclick="toggleEditProfileAddress(true)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors cursor-pointer">
+                <span>✏️</span>
+                <span>Edit Address</span>
+              </button>
+            </div>
+            
+            <div class="space-y-2.5 text-xs">
+              <div>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Full Name</span>
+                <div id="profAddrDisplayName" class="font-bold text-slate-900 mt-0.5">Not specified</div>
+              </div>
+
+              <div>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Mobile / WhatsApp</span>
+                <div id="profAddrDisplayPhone" class="font-bold text-slate-900 mt-0.5">Not specified</div>
+              </div>
+
+              <div>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Shop / Garage / Store Name</span>
+                <div id="profAddrDisplayShop" class="text-slate-800 font-medium mt-0.5">Not specified</div>
+              </div>
+
+              <div>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Full Address &amp; Landmark</span>
+                <div id="profAddrDisplayAddress" class="text-slate-800 mt-0.5 leading-relaxed">Not specified</div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+                <div>
+                  <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">City / Area</span>
+                  <div id="profAddrDisplayCity" class="font-bold text-slate-900 mt-0.5">Not specified</div>
+                </div>
+                <div>
+                  <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">PIN Code</span>
+                  <div id="profAddrDisplayPin" class="font-bold text-slate-900 mt-0.5">Not specified</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- State B: Edit Address Form (Hidden by default) -->
+          <div id="profAddrEditCard" class="hidden bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+              <span class="text-xs font-extrabold text-slate-900">Edit Delivery Address</span>
+              <button type="button" onclick="toggleEditProfileAddress(false)" class="text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer">Cancel</button>
+            </div>
+
+            <form id="customerProfileForm" onsubmit="event.preventDefault(); saveProfileAddressFromSubPanel();" class="space-y-2">
+              <div>
+                <label for="profName" class="block text-[11px] font-bold text-slate-700 mb-1">Full Name</label>
+                <input id="profName" type="text" placeholder="e.g. Ramesh Kumar" class="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-red-500 rounded-xl px-3 py-2 text-xs text-slate-900 transition-colors" />
+              </div>
+
+              <div>
+                <label for="profPhone" class="block text-[11px] font-bold text-slate-700 mb-1">Mobile / WhatsApp Number</label>
+                <input id="profPhone" type="tel" placeholder="10-digit Mobile Number" class="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-red-500 rounded-xl px-3 py-2 text-xs text-slate-900 transition-colors" />
+              </div>
+
+              <div>
+                <label for="profShop" class="block text-[11px] font-bold text-slate-700 mb-1">Shop / Garage / Store Name (Optional)</label>
+                <input id="profShop" type="text" placeholder="e.g. Kumar Auto Works" class="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-red-500 rounded-xl px-3 py-2 text-xs text-slate-900 transition-colors" />
+              </div>
+
+              <div>
+                <label for="profAddress" class="block text-[11px] font-bold text-slate-700 mb-1">Full Address / Landmark</label>
+                <textarea id="profAddress" rows="2" placeholder="Shop/House No., Street, Landmark" class="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-red-500 rounded-xl px-3 py-2 text-xs text-slate-900 resize-none transition-colors"></textarea>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label for="profCity" class="block text-[11px] font-bold text-slate-700 mb-1">City / Area</label>
+                  <input id="profCity" type="text" placeholder="e.g. NIT Faridabad" class="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-red-500 rounded-xl px-3 py-2 text-xs text-slate-900 transition-colors" />
+                </div>
+                <div>
+                  <label for="profPin" class="block text-[11px] font-bold text-slate-700 mb-1">PIN Code (Optional)</label>
+                  <input id="profPin" type="text" inputmode="numeric" maxlength="6" placeholder="e.g. 121001" class="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-red-500 rounded-xl px-3 py-2 text-xs text-slate-900 transition-colors" />
+                </div>
+              </div>
+
+              <!-- Green Saved Banner -->
+              <div id="profileSaveSuccessBanner" class="hidden text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-300/80 px-3 py-1.5 rounded-xl text-center flex items-center justify-center gap-1.5 shadow-2xs">
+                <span>✓</span>
+                <span>Address Saved Successfully!</span>
+              </div>
+
+              <div class="pt-1 flex items-center gap-2">
+                <button type="button" id="saveProfileBtn" onclick="saveProfileAddressFromSubPanel()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-semibold text-xs py-2.5 rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+                  <span id="saveProfileBtnIcon">💾</span>
+                  <span id="saveProfileBtnText">Save Address</span>
+                </button>
+                <button type="button" onclick="toggleEditProfileAddress(false)" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer">Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Sub-Panel Footer -->
+        <div class="shrink-0 border-t border-slate-100 p-3 bg-white flex items-center justify-between">
+          <button type="button" onclick="backToProfileMain()" class="text-xs font-extrabold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer">
+            <span>←</span>
+            <span>Back to Profile</span>
+          </button>
+          
+          <div class="flex items-center gap-2">
+            <!-- Edit Button (shown when in view mode) -->
+            <button type="button" id="profFooterEditBtn" onclick="toggleEditProfileAddress(true)" class="hidden px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5">
+              <span>✏️</span>
+              <span>Edit</span>
+            </button>
+            
+            <!-- Save Button (shown when in edit mode) -->
+            <button type="button" id="profFooterSaveBtn" onclick="saveProfileAddressFromSubPanel()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-semibold text-xs px-4 py-2 rounded-lg shadow-xs transition-all flex items-center gap-1.5 cursor-pointer">
+              <span>💾</span>
+              <span id="profFooterSaveText">Save</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
     </div>
   </div>
 
@@ -540,113 +1160,79 @@
         </button>
       </div>
     </div>
-  <!-- FULL-SCREEN PRODUCT PHOTO ZOOM VIEWER WITH 3-IMAGE SWIPE SLIDER & FROSTED BLUR DETAILS -->
-  <div id="photoLightboxModal" onclick="if(event.target===this) closePhotoLightbox()" class="hidden fixed inset-0 z-50 bg-black/95 flex flex-col p-2 sm:p-4 select-none">
+  </div>
+
+  <!-- 1:1 SQUARE PRODUCT PHOTO ZOOM LIGHTBOX WITH SLIDE BAR & SLIDE DOTS -->
+  <!-- 1:1 SQUARE PRODUCT PHOTO ZOOM LIGHTBOX WITH SLIDEABLE CAROUSEL & FULL DETAILS -->
+  <div id="photoLightboxModal" onclick="if(event.target===this) closePhotoLightbox()" class="hidden fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3.5 select-none" style="z-index: 60;">
     
-    <!-- TOP CONTROL BAR -->
-    <div class="w-full max-w-4xl mx-auto flex items-center justify-between gap-2 py-2 px-3 bg-[#181b20] border border-white/10 rounded-2xl shrink-0 shadow-lg z-30">
-      <div class="flex items-center gap-2 min-w-0 pr-2">
-        <span id="lightboxCode" class="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded shrink-0">#01</span>
-        <div class="min-w-0">
-          <div id="lightboxTitle" class="text-xs sm:text-sm font-extrabold text-white truncate">Part Preview</div>
-          <div id="lightboxMeta" class="text-[11px] text-gray-300 truncate"></div>
+    <!-- 1:1 SQUARE PRODUCT ZOOM MODAL (aspect-square w-full max-w-[360px] rounded-2xl overflow-hidden bg-white shadow-2xl relative p-0 m-0 select-none) -->
+    <div class="aspect-square w-full max-w-[360px] rounded-2xl overflow-hidden bg-white shadow-2xl relative p-0 m-0 select-none" onclick="event.stopPropagation()">
+      
+      <!-- TOP FLOATING BAR: Serial Code + Counter Pill + Zoom Toggle Button + Prominent Close Button -->
+      <div class="absolute top-2.5 inset-x-2.5 z-30 flex items-center justify-between pointer-events-none">
+        <div class="flex items-center gap-1.5 pointer-events-auto">
+          <span id="lightboxCode" class="bg-[#051329] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs">#01</span>
+          <div id="lightboxSlideBadge" class="bg-white/95 text-[#051329] border border-slate-200/80 shadow-xs text-[10px] font-bold px-2 py-0.5 rounded-full">
+            <span id="lightboxSlideBadgeText">1/3</span>
+          </div>
+          <button type="button" id="lightboxZoomToggleBtn" onclick="toggleLightboxZoom()" class="pointer-events-auto bg-white/95 hover:bg-slate-100 text-[#051329] border border-slate-200/80 text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 cursor-pointer active:scale-95 transition-all" title="Toggle 1x/2x Zoom">
+            <span id="lightboxZoomIcon">🔍</span>
+            <span id="lightboxZoomBadgeText">1x</span>
+          </button>
         </div>
-      </div>
 
-      <div class="flex items-center gap-1.5 shrink-0">
-        <!-- DETAILS TOGGLE BUTTON -->
-        <button type="button" id="lightboxDetailsToggleBtn" onclick="toggleLightboxDetails()" class="bg-white/10 hover:bg-white/20 active:scale-95 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl border border-white/15 flex items-center gap-1.5 transition-all">
-          <span>📋</span>
-          <span id="lightboxDetailsToggleLabel">Details</span>
-        </button>
-
-        <!-- ZOOM TOGGLE BUTTON (1x / 2.5x) -->
-        <button type="button" id="lightboxZoomToggleBtn" onclick="toggleLightboxZoom()" aria-label="Toggle Zoom" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-white flex items-center justify-center font-bold text-xs border border-white/15 transition-all" title="Zoom in / out">
-          <span id="lightboxZoomIcon">🔍+</span>
-        </button>
-
-        <!-- CLOSE BUTTON -->
-        <button type="button" onclick="closePhotoLightbox()" aria-label="Close photo preview" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white text-sm font-black flex items-center justify-center transition-all">
+        <!-- PROMINENT CLOSE BUTTON -->
+        <button type="button" onclick="closePhotoLightbox()" aria-label="Close photo preview" class="pointer-events-auto w-8 h-8 rounded-full bg-slate-900/80 hover:bg-slate-900 active:scale-90 text-white flex items-center justify-center text-sm font-bold transition-all shadow-md cursor-pointer">
           ✕
         </button>
       </div>
-    </div>
 
-    <!-- MAIN FULL-SCREEN ZOOMABLE VIEWER & SLIDER AREA (1:1 SHARP PRODUCT FRAME) -->
-    <div class="flex-1 relative w-full max-w-4xl mx-auto flex items-center justify-center overflow-hidden rounded-2xl bg-black/80 border border-white/10 my-1 sm:my-2 select-none touch-none" id="lightboxViewerContainer" onmousedown="handleLbMouseDown(event)" onmousemove="handleLbMouseMove(event)" onmouseup="handleLbMouseUp(event)" onmouseleave="handleLbMouseUp(event)" onwheel="handleLbWheel(event)" ondblclick="handleLbDblClick(event)" style="touch-action: none;">
-      
-      <!-- QUICK RESET ZOOM BUTTON (shown when zoomed in) -->
-      <button type="button" id="lightboxZoomResetBadge" onclick="resetLightboxZoom(true)" class="hidden absolute top-2.5 left-2.5 bg-black/85 hover:bg-black text-amber-400 border border-amber-400/50 text-[11px] font-extrabold px-2.5 py-1 rounded-xl z-30 transition-all shadow-lg flex items-center gap-1.5 active:scale-95 cursor-pointer">
-        <span>🔍</span>
-        <span id="lightboxZoomBadgeText">Reset Zoom</span>
-      </button>
-
-      <!-- ZOOMABLE CONTENT WRAPPER (1:1 SHARP PRODUCT FRAME) -->
-      <div id="lightboxZoomWrap" oncontextmenu="return false;" class="relative w-full h-full max-w-[min(90vw,72vh)] aspect-square flex items-center justify-center origin-center cursor-zoom-in select-none" style="-webkit-touch-callout: none;">
-        <img id="lightboxImg" src="" alt="Full Part Preview" draggable="false" oncontextmenu="return false;" class="w-full h-full object-contain pointer-events-none select-none rounded-xl" style="-webkit-touch-callout: none;" />
-      </div>
-
-      <!-- LEFT-SIDE SPECIFICATION OVERLAY (Meesho-style clean borderless gradient, auto-displayed on 3rd slide) -->
-      <div id="lightboxDetailsOverlay" class="hidden absolute inset-y-0 left-0 w-[55%] bg-gradient-to-r from-black/85 via-black/50 to-transparent p-5 sm:p-7 flex flex-col justify-center overflow-y-auto text-white z-20 transition-all duration-300 pointer-events-none">
-        <div class="space-y-3 leading-tight pointer-events-auto">
-          <div id="lbSpecRowBikes">
-            <div class="text-[11px] font-normal text-gray-300 leading-tight">Compatible Bike</div>
-            <div id="lbSpecBikes" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
-          </div>
-
-          <div id="lbSpecRowMaterial">
-            <div class="text-[11px] font-normal text-gray-300 leading-tight">Material &amp; Grade</div>
-            <div id="lbSpecMaterial" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
-          </div>
-
-          <div id="lbSpecRowColour">
-            <div class="text-[11px] font-normal text-gray-300 leading-tight">Colour &amp; Finish</div>
-            <div id="lbSpecColour" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
-          </div>
-
-          <div id="lbSpecRowWarranty">
-            <div class="text-[11px] font-normal text-gray-300 leading-tight">Warranty</div>
-            <div id="lbSpecWarranty" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
-          </div>
-
-          <div id="lbSpecRowCategory">
-            <div class="text-[11px] font-normal text-gray-300 leading-tight">Category</div>
-            <div id="lbSpecCategory" class="text-[13px] font-semibold text-white leading-snug mt-0.5"></div>
+      <!-- MAIN ZOOMABLE 1:1 VIEWER CONTAINER -->
+      <div id="lightboxViewerContainer" class="absolute inset-0 w-full h-full p-0 m-0 flex items-center justify-center overflow-hidden bg-white touch-none select-none" onmousedown="handleLbMouseDown(event)" onmousemove="handleLbMouseMove(event)" onmouseup="handleLbMouseUp(event)" onmouseleave="handleLbMouseUp(event)" onwheel="handleLbWheel(event)" ondblclick="handleLbDblClick(event)" style="touch-action: none;">
+        
+        <!-- INNER 1:1 SLIDER CONTAINER (EDGE-TO-EDGE, P-0, ZERO MARGIN/PADDING) -->
+        <div id="lightboxScrollContainer" class="w-full h-full p-0 m-0 flex items-center justify-center overflow-hidden">
+          <!-- ZOOMABLE IMAGE WRAPPER -->
+          <div id="lightboxZoomWrap" oncontextmenu="return false;" class="relative w-full h-full p-0 m-0 flex items-center justify-center origin-center cursor-zoom-in select-none" style="-webkit-touch-callout: none;">
+            <img id="lightboxImg" src="" alt="Product Photo Preview" draggable="false" oncontextmenu="return false;" class="w-full h-full object-contain pointer-events-none select-none p-0 m-0 block" style="-webkit-touch-callout: none;" />
           </div>
         </div>
-      </div>
 
-      <!-- SLIDE BADGE (e.g. 1 / 3, 2 / 3, 3 / 3) -->
-      <div id="lightboxSlideBadge" class="absolute top-2.5 right-2.5 bg-black/70 backdrop-blur-xs text-white text-[10px] font-black px-2.5 py-1 rounded-lg border border-white/15 z-20 shadow">
-        📷 1 / 1
-      </div>
-
-      <!-- NAVIGATION ARROWS (shown when 2 or 3 images exist) -->
-      <button type="button" id="lightboxPrevBtn" onclick="slideLightboxPhoto(-1)" aria-label="Previous image" class="hidden absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 active:scale-95 text-white font-black text-lg flex items-center justify-center border border-white/20 transition-all z-20 shadow-lg">
-        ‹
-      </button>
-      <button type="button" id="lightboxNextBtn" onclick="slideLightboxPhoto(1)" aria-label="Next image" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 active:scale-95 text-white font-black text-lg flex items-center justify-center border border-white/20 transition-all z-20 shadow-lg">
-        ›
-      </button>
-
-      <!-- DOT INDICATORS (shown when 2 or 3 images exist) -->
-      <div id="lightboxDotsWrap" class="hidden absolute bottom-2.5 inset-x-0 flex items-center justify-center gap-1.5 z-20"></div>
-    </div>
-
-    <!-- BOTTOM ACTION & NAVIGATION BAR -->
-    <div id="lightboxBottomBar" class="w-full max-w-4xl mx-auto flex items-center justify-between gap-2 py-2 px-3 bg-[#181b20] border border-white/10 rounded-2xl shrink-0 shadow-lg z-30">
-      <div class="text-[11px] text-gray-300 hidden sm:block truncate">
-        <span>💡 Tap image to zoom</span> • <span>Swipe left/right to change photo</span>
-      </div>
-
-      <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
-        <a id="lightboxWaActionBtn" href="#" target="_blank" rel="noopener noreferrer" class="flex-1 sm:flex-initial bg-green-600 hover:bg-green-700 active:scale-95 text-white text-xs font-black py-2 px-3.5 rounded-xl shadow flex items-center justify-center gap-1.5 transition-all">
-          💬 Order on WhatsApp
-        </a>
-        <div id="lightboxCartActionWrap" class="shrink-0">
-          <!-- Dynamically populated cart button -->
+        <!-- LAST-SLIDE FULL-SIZE SPECS VIGNETTE OVERLAY (SHOWN ONLY ON FINAL SLIDE, NO BLUR) -->
+        <div id="lightboxLastSlideOverlay" class="hidden absolute inset-0 w-full h-full rounded-2xl overflow-hidden pointer-events-none select-none z-20 transition-all duration-200">
+          <div class="absolute inset-0 w-full h-full bg-[linear-gradient(to_right,rgba(0,0,0,0.88)_0%,rgba(0,0,0,0.52)_48%,rgba(0,0,0,0)_88%)]" style="background: linear-gradient(to right, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.52) 48%, rgba(0,0,0,0) 88%);"></div>
+          <div id="lightboxLastSlideSpecsContent" class="relative h-full px-4 py-3 flex flex-col justify-center gap-1.5 max-w-[70%]"></div>
         </div>
+
       </div>
+
+      <!-- SUBTLE BORDERLESS CHEVRON ARROWS (GENEROUS W-11 H-16 HIT AREA AT Z-30) -->
+      <button type="button" id="lightboxPrevBtn" onclick="event.stopPropagation(); slideLightboxPhoto(-1);" ontouchstart="event.stopPropagation();" ontouchend="event.stopPropagation(); event.preventDefault(); slideLightboxPhoto(-1);" aria-label="Previous photo" class="hidden pointer-events-auto absolute left-0 top-1/2 -translate-y-1/2 w-11 h-16 flex items-center justify-center z-30 cursor-pointer text-slate-200 hover:text-white active:scale-90 transition select-none">
+        <svg class="w-6 h-6 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] text-slate-200" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+      </button>
+      <button type="button" id="lightboxNextBtn" onclick="event.stopPropagation(); slideLightboxPhoto(1);" ontouchstart="event.stopPropagation();" ontouchend="event.stopPropagation(); event.preventDefault(); slideLightboxPhoto(1);" aria-label="Next photo" class="hidden pointer-events-auto absolute right-0 top-1/2 -translate-y-1/2 w-11 h-16 flex items-center justify-center z-30 cursor-pointer text-slate-200 hover:text-white active:scale-90 transition select-none">
+        <svg class="w-6 h-6 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] text-slate-200" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+      </button>
+
+      <!-- CENTERED RADIO-STYLE SLIDE DOTS AT BOTTOM OF PURE 1:1 IMAGE -->
+      <div id="lightboxDotsWrap" onclick="event.stopPropagation();" ontouchstart="event.stopPropagation();" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-xs shadow-md pointer-events-auto transition-all"></div>
+
+      <!-- Hidden compatibility elements to prevent any script reference errors (bottom bar removed from UI) -->
+      <div id="lightboxBottomControlBar" class="hidden" style="display: none !important;">
+        <div id="lightboxTitle"></div>
+        <div id="lightboxMeta"></div>
+        <div id="lightboxCartActionWrap"></div>
+      </div>
+
+      <!-- Hidden compatibility elements to prevent any script reference errors -->
+      <div id="lightboxSliderRow" class="hidden"><input type="range" id="lightboxRangeSlider" class="hidden" /><span id="lightboxSliderStepLabel" class="hidden"></span></div>
+      <div id="lightboxZoomResetBadge" class="hidden"></div>
+      <div id="lightboxDetailsToggleBtn" class="hidden"></div>
+      <div id="lightboxDetailsToggleLabel" class="hidden"></div>
+      <div id="lightboxDetailsOverlay" class="hidden"></div>
+      <div id="lightboxBottomBar" class="hidden"></div>
+      <div id="lightboxWaActionBtn" class="hidden"></div>
     </div>
   </div>
 
