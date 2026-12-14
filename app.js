@@ -7045,7 +7045,7 @@ function tokenize(str) {
       }
 
       const soundToggleHtml = activeAd.type === "video"
-        ? `<button type="button" onclick="toggleAdSound(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" class="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-black/65 text-white flex items-center justify-center backdrop-blur-sm border border-white/20 z-20 cursor-pointer hover:bg-black/85 active:scale-90 transition-transform shadow-md" aria-label="Toggle Sound">${adSoundMuted ? `<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path></svg>` : `<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>`}</button>`
+        ? `<button type="button" onclick="toggleAdSound(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" class="absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/95 text-white flex items-center justify-center border border-white/25 shadow-lg z-20 cursor-pointer hover:bg-black active:scale-90 transition-transform" aria-label="Toggle Sound">${adSoundMuted ? `<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path></svg>` : `<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>`}</button>`
         : "";
 
       const navControlsHtml = activeAds.length > 1 ? `
@@ -7079,6 +7079,7 @@ function tokenize(str) {
         <div class="w-full">
           <div id="adCarouselFrame"
                class="w-full aspect-video relative rounded-2xl overflow-hidden shadow-lg border border-white/10 bg-black select-none"
+               style="aspect-ratio: 16 / 9;"
                ontouchstart="handleAdTouchStart(event)"
                ontouchend="handleAdTouchEnd(event)">
             ${slideHtml}
