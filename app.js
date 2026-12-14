@@ -3983,6 +3983,7 @@ function normalizeSpokenQuery(text) {
     const cardTapMoved = {};
     const cardTapLastOpenedAt = {};
     let cardScrollLastMovedAt = 0;
+    let cardObserver = null;
 
     function isLightboxActive() {
       const modal = document.getElementById("photoLightboxModal");
@@ -3995,7 +3996,7 @@ function normalizeSpokenQuery(text) {
         delete cardAutoResetTimers[sid];
       }
       if (cardStepIntervals[sid]) {
-        clearInterval(cardStepIntervals[sid]);
+        clearTimeout(cardStepIntervals[sid]);
         delete cardStepIntervals[sid];
       }
       if (cardScrollDebounceTimers[sid]) {
@@ -4005,14 +4006,7 @@ function normalizeSpokenQuery(text) {
     }
 
     function scheduleCardAutoReset(sid, targetSlide) {
-      if (cardAutoResetTimers[sid]) {
-        clearTimeout(cardAutoResetTimers[sid]);
-        delete cardAutoResetTimers[sid];
-      }
-      if (cardStepIntervals[sid]) {
-        clearInterval(cardStepIntervals[sid]);
-        delete cardStepIntervals[sid];
-      }
+      clearCardAutoReset(sid);
 
       const el = document.getElementById(`cardScroll_${sid}`);
       const activeSlide = typeof targetSlide === "number"
@@ -4022,12 +4016,66 @@ function normalizeSpokenQuery(text) {
       if (typeof activeSlide === "number") {
         cardSlideMap[sid] = activeSlide;
       }
-      // Keep selected slide fixed where user stopped it - no auto-reset timer
+
+      // When activeImageIndex > 0 and user does not touch for 4000ms, start step-by-step reverse rewind
+      if (activeSlide > 0 && !cardTouchActive[sid] && !isLightboxActive()) {
+        cardAutoResetTimers[sid] = setTimeout(() => {
+          delete cardAutoResetTimers[sid];
+          startCardReverseSteps(sid, 600);
+        }, 4000);
+      }
     }
 
-    function startCardReverseSteps(sid) {
+    function startCardReverseSteps(sid, stepDelay = 600) {
       clearCardAutoReset(sid);
-      // Keep selected slide fixed - no reverse steps
+
+      if (cardTouchActive[sid] || isLightboxActive()) {
+        return;
+      }
+
+      const el = document.getElementById(`cardScroll_${sid}`);
+      if (!el || !el.clientWidth) return;
+
+      const cur = typeof cardSlideMap[sid] === "number" ? cardSlideMap[sid] : Math.round(el.scrollLeft / el.clientWidth);
+      if (cur <= 0) {
+        cardSlideMap[sid] = 0;
+        updateCardSliderIndicators(sid, 0);
+        return;
+      }
+
+      // Step-by-step rewind: decrement by 1 each step (3 -> 2 -> 1, never skipping 2)
+      const next = Math.max(0, cur - 1);
+      cardSlideMap[sid] = next;
+      el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
+      updateCardSliderIndicators(sid, next);
+
+      // If still > 0, schedule next reverse step after stepDelay (600ms or 550ms on scroll away)
+      if (next > 0) {
+        cardStepIntervals[sid] = setTimeout(() => {
+          delete cardStepIntervals[sid];
+          startCardReverseSteps(sid, stepDelay);
+        }, stepDelay);
+      }
+    }
+
+    function initCardIntersectionObserver() {
+      if (typeof IntersectionObserver !== "undefined" && !cardObserver) {
+        cardObserver = new IntersectionObserver((entries) => {
+          entries.forEach(entry => {
+            const sid = entry.target && entry.target.dataset ? entry.target.dataset.cardSid : null;
+            if (!sid) return;
+            // Scroll away rewind: when card leaves view (threshold 0.25), step down prev - 1 every 550ms until 0
+            if (!entry.isIntersecting || entry.intersectionRatio < 0.25) {
+              const cur = typeof cardSlideMap[sid] === "number" ? cardSlideMap[sid] : 0;
+              if (cur > 0 && !cardTouchActive[sid] && !isLightboxActive()) {
+                startCardReverseSteps(sid, 550);
+              }
+            }
+          });
+        }, {
+          threshold: [0, 0.25]
+        });
+      }
     }
 
     function updateCardSliderIndicators(sid, activeIdx) {
@@ -4087,6 +4135,7 @@ function normalizeSpokenQuery(text) {
       const activeSlide = Math.round(el.scrollLeft / el.clientWidth);
       cardSlideMap[sid] = activeSlide;
       updateCardSliderIndicators(sid, activeSlide);
+      scheduleCardAutoReset(sid, activeSlide);
     }
 
     function handleCardScroll(sid, event) {
@@ -4112,6 +4161,9 @@ function normalizeSpokenQuery(text) {
         const currentActive = Math.round(el.scrollLeft / el.clientWidth);
         cardSlideMap[sid] = currentActive;
         updateCardSliderIndicators(sid, currentActive);
+        if (!cardTouchActive[sid]) {
+          scheduleCardAutoReset(sid, currentActive);
+        }
       }, 180);
     }
 
@@ -4136,6 +4188,7 @@ function normalizeSpokenQuery(text) {
       cardSlideMap[sid] = next;
       el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
       updateCardSliderIndicators(sid, next);
+      scheduleCardAutoReset(sid, next);
     }
 
     function scrollCardToSlide(sid, targetIdx, event) {
@@ -4151,9 +4204,11 @@ function normalizeSpokenQuery(text) {
       cardSlideMap[sid] = next;
       el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
       updateCardSliderIndicators(sid, next);
+      scheduleCardAutoReset(sid, next);
     }
 
     function handleCardSlideTouchStart(sid, pIdx, event) {
+      clearCardAutoReset(sid);
       if (event.touches && event.touches[0]) {
         cardTapStartX[sid] = event.touches[0].clientX;
         cardTapStartY[sid] = event.touches[0].clientY;
@@ -4206,6 +4261,8 @@ function normalizeSpokenQuery(text) {
           : (el && el.clientWidth ? Math.round(el.scrollLeft / el.clientWidth) : (typeof pIdx === "number" ? pIdx : 0));
 
         openPartPhotoLightbox(sid, activeSlide);
+      } else if (!cardTouchActive[sid]) {
+        scheduleCardAutoReset(sid);
       }
     }
 
@@ -5379,7 +5436,7 @@ function tokenize(str) {
 
         const isWish = wishlist ? wishlist.has(sid) : false;
 
-        return `<div class="bg-white rounded-2xl border border-blue-100/80 ${!vis ? 'border-red-400 bg-red-50/40' : ''} overflow-hidden flex items-stretch shadow-[0_6px_20px_rgba(30,64,175,0.10)]">
+        return `<div data-card-sid="${sid}" class="bg-white rounded-2xl border border-blue-100/80 ${!vis ? 'border-red-400 bg-red-50/40' : ''} overflow-hidden flex items-stretch shadow-[0_6px_20px_rgba(30,64,175,0.10)]">
           <!-- 1. Clean Card Image Fit (w-[50%]) -->
           <div class="w-[50%] shrink-0 bg-white flex items-center justify-center p-1.5 relative rounded-xl overflow-hidden">
             <div class="absolute top-2 left-2 z-10 bg-[#051329] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-lg select-none pointer-events-none">
@@ -5477,6 +5534,13 @@ function tokenize(str) {
             }
           }
         });
+
+        initCardIntersectionObserver();
+        if (cardObserver) {
+          cardObserver.disconnect();
+          const cardCards = box.querySelectorAll("[data-card-sid]");
+          cardCards.forEach(c => cardObserver.observe(c));
+        }
       });
     }
 
@@ -6764,6 +6828,7 @@ function tokenize(str) {
     let adSoundMuted = true;
     let adCarouselTouchStartX = 0;
     let adCarouselTouchStartY = 0;
+    let adCarouselRenderHash = "";
 
     let isUploadingBannerMedia = false;
     let bannerUploadStatusText = "";
@@ -6832,7 +6897,7 @@ function tokenize(str) {
         event.preventDefault();
         event.stopPropagation();
       }
-      const activeAds = (storeAds || []).filter(a => a.active === true);
+      const activeAds = (storeAds || []).filter(a => a && a.active === true);
       if (idx < 0 || idx >= activeAds.length) return;
       currentAdIndex = idx;
       renderHomeAdCarousel();
@@ -6991,13 +7056,43 @@ function tokenize(str) {
       }
     }
 
-    function renderHomeAdCarousel() {
+    function getAdSoundIconHtml(muted) {
+      return muted
+        ? `<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path></svg>`
+        : `<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>`;
+    }
+
+    function syncAdVideosPlayback(activeAds) {
+      if (!activeAds || !activeAds.length) return;
+      activeAds.forEach((ad, idx) => {
+        if (ad && ad.type === "video") {
+          const v = document.getElementById(`adVideo_${idx}`);
+          if (v) {
+            if (idx === currentAdIndex) {
+              v.muted = adSoundMuted;
+              const p = v.play();
+              if (p !== undefined) {
+                p.catch(() => {});
+              }
+            } else {
+              try {
+                if (!v.paused) v.pause();
+                v.currentTime = 0;
+              } catch (e) {}
+            }
+          }
+        }
+      });
+    }
+
+    function renderHomeAdCarousel(forceRebuild = false) {
       const container = document.getElementById("homeAdCarouselContainer");
       if (!container) return;
 
       if (typeof isAdmin !== "undefined" && isAdmin) {
         container.classList.add("hidden");
         container.innerHTML = "";
+        adCarouselRenderHash = "";
         if (adCarouselTimer) {
           clearTimeout(adCarouselTimer);
           adCarouselTimer = null;
@@ -7044,9 +7139,49 @@ function tokenize(str) {
         }
       }
 
-      const soundToggleHtml = activeAd.type === "video"
-        ? `<button type="button" onclick="toggleAdSound(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" class="absolute bottom-6 right-7 w-10 h-10 rounded-full bg-black/95 text-white flex items-center justify-center border border-white/25 shadow-lg z-20 cursor-pointer hover:bg-black active:scale-90 transition-transform" style="bottom: 24px; right: 28px;" aria-label="Toggle Sound">${adSoundMuted ? `<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path></svg>` : `<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>`}</button>`
-        : "";
+      const activeAdsHash = activeAds.map(a => `${a.id}_${a.type}_${a.mediaUrl}_${a.productId}`).join("|");
+      const track = document.getElementById("adCarouselTrack");
+
+      if (!forceRebuild && track && adCarouselRenderHash === activeAdsHash) {
+        // Fast path: reuse existing track to ensure hardware-accelerated 500ms slide transition
+        track.style.transform = `translateX(-${currentAdIndex * 100}%)`;
+
+        const dotsContainer = document.getElementById("adCarouselDots");
+        if (dotsContainer) {
+          Array.from(dotsContainer.children).forEach((dot, idx) => {
+            if (idx === currentAdIndex) {
+              dot.className = "w-4 h-1 rounded-full bg-amber-400 transition-all shadow-xs";
+            } else {
+              dot.className = "w-1.5 h-1 rounded-full bg-white/50 hover:bg-white transition-all shadow-xs";
+            }
+          });
+        }
+
+        syncAdVideosPlayback(activeAds);
+        return;
+      }
+
+      // Full rebuild path: construct the track and slides
+      adCarouselRenderHash = activeAdsHash;
+
+      const slidesHtml = activeAds.map((ad, idx) => {
+        const isVideo = ad.type === "video";
+        const soundBtnHtml = isVideo
+          ? `<button type="button" onclick="toggleAdSound(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" class="ad-sound-btn absolute bottom-6 right-7 w-10 h-10 rounded-full bg-black/95 text-white flex items-center justify-center border border-white/25 shadow-lg z-20 cursor-pointer hover:bg-black active:scale-90 transition-transform" style="bottom: 24px; right: 28px;" aria-label="Toggle Sound">${getAdSoundIconHtml(adSoundMuted)}</button>`
+          : "";
+
+        return `
+          <div class="w-full h-full shrink-0 relative overflow-hidden flex items-center justify-center ${ad.productId ? 'cursor-pointer' : ''}"
+               onclick="handleAdDealClick(${ad.productId ? ad.productId : 'null'})">
+            ${isVideo ? `
+              <video id="adVideo_${idx}" data-ad-idx="${idx}" class="w-full h-full object-cover pointer-events-none select-none" src="${escapeHtml(ad.mediaUrl)}" ${idx === currentAdIndex ? 'autoplay' : ''} muted playsinline loop onended="handleAdVideoEnded()"></video>
+              ${soundBtnHtml}
+            ` : `
+              <img src="${escapeHtml(ad.mediaUrl)}" alt="${escapeHtml(ad.headline || 'Store Ad')}" class="w-full h-full object-cover pointer-events-none select-none" loading="${idx === 0 ? 'eager' : 'lazy'}" onerror="this.src='https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80'" />
+            `}
+          </div>
+        `;
+      }).join("");
 
       const navControlsHtml = activeAds.length > 1 ? `
         <button type="button" onclick="prevAdSlide(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" aria-label="Previous Ad" class="absolute left-0.5 top-1/2 -translate-y-1/2 w-9 h-12 flex items-center justify-center bg-transparent border-0 shadow-none text-white/90 hover:text-white active:scale-90 transition z-30 cursor-pointer pointer-events-auto select-none">
@@ -7055,25 +7190,12 @@ function tokenize(str) {
         <button type="button" onclick="nextAdSlide(event)" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" aria-label="Next Ad" class="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-12 flex items-center justify-center bg-transparent border-0 shadow-none text-white/90 hover:text-white active:scale-90 transition z-30 cursor-pointer pointer-events-auto select-none">
           <svg class="w-5 h-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] text-white/90" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
         </button>
-        <div class="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/40 backdrop-blur-xs z-30 pointer-events-auto">
+        <div id="adCarouselDots" class="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/40 backdrop-blur-xs z-30 pointer-events-auto">
           ${activeAds.map((_, idx) => `
             <button type="button" onclick="goToAdSlide(${idx}, event)" aria-label="Slide ${idx + 1}" class="${idx === currentAdIndex ? 'w-4 h-1 rounded-full bg-amber-400' : 'w-1.5 h-1 rounded-full bg-white/50 hover:bg-white'} transition-all shadow-xs"></button>
           `).join('')}
         </div>
       ` : "";
-
-      const slideHtml = `
-        <div class="w-full h-full relative overflow-hidden flex items-center justify-center ${activeAd.productId ? 'cursor-pointer' : ''}"
-             onclick="handleAdDealClick(${activeAd.productId ? activeAd.productId : 'null'})">
-          ${activeAd.type === "video" ? `
-            <video id="activeAdVideo" class="w-full h-full object-cover pointer-events-none select-none" src="${escapeHtml(activeAd.mediaUrl)}" autoplay muted playsinline loop onended="handleAdVideoEnded()"></video>
-            ${soundToggleHtml}
-          ` : `
-            <img src="${escapeHtml(activeAd.mediaUrl)}" alt="${escapeHtml(activeAd.headline || 'Store Ad')}" class="w-full h-full object-cover pointer-events-none select-none" loading="eager" onerror="this.src='https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80'" />
-          `}
-          ${navControlsHtml}
-        </div>
-      `;
 
       container.innerHTML = `
         <div class="w-full">
@@ -7082,20 +7204,17 @@ function tokenize(str) {
                style="aspect-ratio: 16 / 9;"
                ontouchstart="handleAdTouchStart(event)"
                ontouchend="handleAdTouchEnd(event)">
-            ${slideHtml}
+            <div id="adCarouselTrack"
+                 class="flex w-full h-full transition-transform duration-500 ease-out"
+                 style="transform: translateX(-${currentAdIndex * 100}%);">
+              ${slidesHtml}
+            </div>
+            ${navControlsHtml}
           </div>
         </div>
       `;
 
-      if (activeAd.type === "video") {
-        setTimeout(() => {
-          const v = document.getElementById("activeAdVideo");
-          if (v) {
-            v.muted = adSoundMuted;
-            v.play().catch(() => {});
-          }
-        }, 50);
-      }
+      syncAdVideosPlayback(activeAds);
     }
 
     function nextAdSlide(event) {
@@ -7110,7 +7229,7 @@ function tokenize(str) {
         }
         return;
       }
-      const activeAds = (storeAds || []).filter(a => a.active === true);
+      const activeAds = (storeAds || []).filter(a => a && a.active === true);
       if (activeAds.length <= 1) return;
       currentAdIndex = (currentAdIndex + 1) % activeAds.length;
       renderHomeAdCarousel();
@@ -7128,7 +7247,7 @@ function tokenize(str) {
         }
         return;
       }
-      const activeAds = (storeAds || []).filter(a => a.active === true);
+      const activeAds = (storeAds || []).filter(a => a && a.active === true);
       if (activeAds.length <= 1) return;
       currentAdIndex = (currentAdIndex - 1 + activeAds.length) % activeAds.length;
       renderHomeAdCarousel();
@@ -7159,14 +7278,21 @@ function tokenize(str) {
         event.stopPropagation();
       }
       adSoundMuted = !adSoundMuted;
-      const v = document.querySelector("#homeAdCarouselContainer video");
-      if (v) {
+
+      const allVideos = document.querySelectorAll("#homeAdCarouselContainer video");
+      allVideos.forEach(v => {
         v.muted = adSoundMuted;
-        if (!adSoundMuted) {
-          v.play().catch(() => {});
-        }
+      });
+
+      const activeVideo = document.getElementById(`adVideo_${currentAdIndex}`) || document.querySelector("#homeAdCarouselContainer video");
+      if (activeVideo && !adSoundMuted) {
+        activeVideo.play().catch(() => {});
       }
-      renderHomeAdCarousel();
+
+      const soundBtns = document.querySelectorAll("#homeAdCarouselContainer .ad-sound-btn");
+      soundBtns.forEach(btn => {
+        btn.innerHTML = getAdSoundIconHtml(adSoundMuted);
+      });
     }
 
     function handleAdVideoEnded() {
