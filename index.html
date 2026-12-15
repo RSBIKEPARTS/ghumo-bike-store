@@ -154,9 +154,14 @@
   <!-- 16:9 HERO AD BANNER (CUSTOMER STOREFRONT) -->
   <div id="homeAdCarouselContainer" class="max-w-xl mx-auto px-3 pt-2.5 pb-1">
     <div class="w-full">
-      <div id="adCarouselFrame" class="w-full aspect-video relative rounded-2xl overflow-hidden shadow-lg border border-white/10 bg-black select-none" style="aspect-ratio: 16 / 9;">
-        <div class="w-full h-full relative overflow-hidden flex items-center justify-center cursor-pointer" onclick="handleAdDealClick(1)">
-          <img src="https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80" alt="Special Offer" class="w-full h-full object-cover pointer-events-none select-none" />
+      <div id="adCarouselFrame" class="w-full aspect-video relative rounded-2xl overflow-hidden shadow-lg border border-white/10 bg-slate-900 select-none animate-pulse" style="aspect-ratio: 16 / 9;">
+        <div class="absolute inset-0 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 opacity-80"></div>
+        <div class="relative z-10 w-full h-full flex flex-col items-center justify-center gap-2 text-center px-4">
+          <div class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-amber-400">
+            <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+          </div>
+          <div class="text-xs font-semibold text-gray-300">Loading Latest Store Deals...</div>
+          <div class="text-[10px] text-gray-500 font-medium">Ghumo Bike Store Deals &amp; Offers</div>
         </div>
       </div>
     </div>

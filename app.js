@@ -6812,32 +6812,19 @@ function tokenize(str) {
     const PREVIEW_ADS_KEY = "gbs_preview_ads_v1";
     const LIVE_ADS_KEY = "gbs_live_ads_v1";
 
-    const DEFAULT_PREVIEW_ADS = [
-      {
-        id: "ad_hero_chain_01",
-        type: "image",
-        mediaUrl: "https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80",
-        headline: "Mega Savings // Heavy Duty Chain Kits",
-        tagline: "Bike parts ke liye kahi mat jao, Ghumo par aao",
-        showPromoBanner: true,
-        productId: 1,
-        active: true,
-        order: 0,
-        createdAt: "2026-01-01T00:00:00.000Z"
-      },
-      {
-        id: "ad_cables_02",
-        type: "image",
-        mediaUrl: "https://images.unsplash.com/photo-1568772585407-9361f9bf3a87?auto=format&fit=crop&w=1200&q=80",
-        headline: "1-Year Warranty Cables // Genuine Brake Shoes",
-        tagline: "Sabhi bike models ke genuine parts wholesale rates par",
-        showPromoBanner: false,
-        productId: 9,
-        active: true,
-        order: 1,
-        createdAt: "2026-01-01T00:00:00.000Z"
+    // Clean initial fallback - live ads are fetched from Supabase table 'ad_banners'
+    const DEFAULT_PREVIEW_ADS = [];
+    const BANNER_PLACEHOLDER_SVG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='800' height='450' viewBox='0 0 800 450'><rect width='800' height='450' fill='%230f172a'/><text x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23facc15' font-family='sans-serif' font-size='22' font-weight='bold'>GHUMO BIKE STORE</text></svg>";
+
+    function isNumericId(val) {
+      if (val === null || val === undefined) return false;
+      if (typeof val === "number" && !isNaN(val)) return true;
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        return trimmed.length > 0 && /^\d+$/.test(trimmed);
       }
-    ];
+      return false;
+    }
 
     let storeAds = [];
     let storeAdsLoaded = false;
@@ -6986,26 +6973,28 @@ function tokenize(str) {
           bannerSupabaseStatus = error.message || String(error);
           return;
         }
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           bannerSupabaseStatus = "";
-          storeAds = data.map(r => ({
-            id: r.id,
-            type: r.media_type || (r.type || "image"),
-            mediaUrl: r.media_url || r.mediaUrl,
-            headline: r.title || r.headline || "Store Special Offer",
-            tagline: r.tagline || "",
-            showPromoBanner: Boolean(r.show_promo_banner ?? r.showPromoBanner),
-            productId: r.linked_product_id ?? r.productId ?? null,
-            active: r.is_active ?? r.active ?? true,
-            order: r.sort_order ?? r.order ?? 0,
-            createdAt: r.created_at || r.createdAt
-          }));
-          storeAdsLoaded = true;
-          await saveStoreAds(storeAds);
-          if (typeof isAdmin === "undefined" || !isAdmin) {
-            renderHomeAdCarousel();
-          } else {
-            renderAdminAdsManager();
+          if (data.length > 0) {
+            storeAds = data.map(r => ({
+              id: isNumericId(r.id) ? Number(r.id) : r.id,
+              type: r.media_type || (r.type || "image"),
+              mediaUrl: r.media_url || r.mediaUrl,
+              headline: r.title || r.headline || "Store Special Offer",
+              tagline: r.tagline || "",
+              showPromoBanner: Boolean(r.show_promo_banner ?? r.showPromoBanner),
+              productId: r.linked_product_id ?? r.productId ?? null,
+              active: r.is_active ?? r.active ?? true,
+              order: r.sort_order ?? r.order ?? 0,
+              createdAt: r.created_at || r.createdAt
+            }));
+            storeAdsLoaded = true;
+            await saveStoreAds(storeAds);
+            if (typeof isAdmin === "undefined" || !isAdmin) {
+              renderHomeAdCarousel();
+            } else {
+              renderAdminAdsManager();
+            }
           }
         }
       } catch (err) {
@@ -7206,7 +7195,7 @@ function tokenize(str) {
               <video id="adVideo_${idx}" data-ad-idx="${idx}" class="w-full h-full object-cover pointer-events-none select-none" src="${escapeHtml(ad.mediaUrl)}" ${idx === currentAdIndex ? 'autoplay' : ''} muted playsinline loop onended="handleAdVideoEnded()"></video>
               ${soundBtnHtml}
             ` : `
-              <img src="${escapeHtml(ad.mediaUrl)}" alt="${escapeHtml(ad.headline || 'Store Ad')}" class="w-full h-full object-cover pointer-events-none select-none" loading="${idx === 0 ? 'eager' : 'lazy'}" onerror="this.src='https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80'" />
+              <img src="${escapeHtml(ad.mediaUrl)}" alt="${escapeHtml(ad.headline || 'Store Ad')}" class="w-full h-full object-cover pointer-events-none select-none" loading="${idx === 0 ? 'eager' : 'lazy'}" onerror="this.onerror=null;this.src='${BANNER_PLACEHOLDER_SVG}'" />
             `}
           </div>
         `;
@@ -7599,7 +7588,7 @@ function tokenize(str) {
                   <video src="${escapeHtml(ad.mediaUrl)}" class="w-full h-full object-cover" muted></video>
                   <span class="absolute top-1.5 left-1.5 bg-black/75 backdrop-blur-md text-amber-400 font-extrabold text-[9px] px-1.5 py-0.5 rounded border border-white/20">🎥 VIDEO</span>
                 ` : `
-                  <img src="${escapeHtml(ad.mediaUrl)}" alt="${escapeHtml(ad.headline)}" class="w-full h-full object-cover" onerror="this.src='https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80'" />
+                  <img src="${escapeHtml(ad.mediaUrl)}" alt="${escapeHtml(ad.headline)}" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='${BANNER_PLACEHOLDER_SVG}'" />
                   <span class="absolute top-1.5 left-1.5 bg-black/75 backdrop-blur-md text-sky-400 font-extrabold text-[9px] px-1.5 py-0.5 rounded border border-white/20">🖼️ IMAGE</span>
                 `}
                 <span class="absolute bottom-1.5 right-1.5 ${ad.showPromoBanner ? 'bg-amber-400 text-gray-950' : 'bg-black/75 text-gray-300'} font-black text-[8px] px-1.5 py-0.5 rounded border border-white/20 backdrop-blur-md">
@@ -7881,20 +7870,22 @@ function tokenize(str) {
         updated_at: new Date().toISOString()
       };
 
+      const isNumericEditing = isNumericId(editingAdId);
+      const numEditingId = isNumericEditing ? Number(editingAdId) : null;
       let cloudSuccess = false;
-      let cloudId = editingAdId;
+      let cloudId = numEditingId;
 
       if (sb) {
         try {
-          if (editingAdId) {
-            const { data, error } = await sb.from("ad_banners").update(payload).eq("id", editingAdId).select();
+          if (isNumericEditing && numEditingId !== null) {
+            const { data, error } = await sb.from("ad_banners").update(payload).eq("id", numEditingId).select();
             if (error) {
               bannerSaveError = error.message || String(error);
               console.warn("Supabase ad_banners update error:", error);
               showToast(`Supabase: ${bannerSaveError}`, 4000, true);
             } else {
               cloudSuccess = true;
-              if (data && data[0] && data[0].id) cloudId = data[0].id;
+              if (data && data[0] && isNumericId(data[0].id)) cloudId = Number(data[0].id);
             }
           } else {
             const insertPayload = {
@@ -7908,7 +7899,7 @@ function tokenize(str) {
               showToast(`Supabase: ${bannerSaveError}`, 4000, true);
             } else {
               cloudSuccess = true;
-              if (data && data[0] && data[0].id) cloudId = data[0].id;
+              if (data && data[0] && isNumericId(data[0].id)) cloudId = Number(data[0].id);
             }
           }
         } catch (err) {
@@ -7918,8 +7909,12 @@ function tokenize(str) {
         }
       }
 
+      const assignedId = cloudId !== null && cloudId !== undefined
+        ? cloudId
+        : (isNumericEditing ? numEditingId : Date.now());
+
       const finalAdObj = {
-        id: cloudId || editingAdId || ("ad_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6)),
+        id: assignedId,
         type: adFormMediaType,
         mediaUrl: adFormMediaUrl,
         headline: headline || adTitle,
@@ -7933,9 +7928,11 @@ function tokenize(str) {
       };
 
       if (editingAdId) {
-        const adIndex = storeAds.findIndex(a => a.id === editingAdId);
+        const adIndex = storeAds.findIndex(a => a.id === editingAdId || (isNumericEditing && Number(a.id) === numEditingId));
         if (adIndex !== -1) {
           storeAds[adIndex] = { ...storeAds[adIndex], ...finalAdObj };
+        } else {
+          storeAds.unshift(finalAdObj);
         }
       } else {
         storeAds.unshift(finalAdObj);
@@ -7973,12 +7970,13 @@ function tokenize(str) {
       renderAdminAdsManager();
       renderHomeAdCarousel();
 
-      if (sb) {
+      if (sb && isNumericId(adId)) {
         try {
+          const numId = Number(adId);
           const { error } = await sb.from("ad_banners").update({
             is_active: ad.active,
             updated_at: new Date().toISOString()
-          }).eq("id", adId);
+          }).eq("id", numId);
           if (error) console.warn("Supabase toggleAdStatus error:", error);
         } catch (e) {
           console.warn("Supabase toggleAdStatus err:", e);
@@ -7999,14 +7997,15 @@ function tokenize(str) {
       renderAdminAdsManager();
       renderHomeAdCarousel();
 
-      if (sb) {
+      if (sb && isNumericId(adId)) {
         try {
+          const numId = Number(adId);
           await sb.from("ad_banners").update({
             show_promo_banner: ad.showPromoBanner,
             headline: ad.headline,
             tagline: ad.tagline,
             updated_at: new Date().toISOString()
-          }).eq("id", adId);
+          }).eq("id", numId);
         } catch (e) {}
       }
     }
@@ -8031,9 +8030,10 @@ function tokenize(str) {
       renderAdminAdsManager();
       renderHomeAdCarousel();
 
-      if (sb) {
+      if (sb && isNumericId(adId)) {
         try {
-          await sb.from("ad_banners").delete().eq("id", adId);
+          const numId = Number(adId);
+          await sb.from("ad_banners").delete().eq("id", numId);
           if (targetAd && targetAd.mediaUrl && targetAd.mediaUrl.includes("/banners/")) {
             try {
               const urlParts = targetAd.mediaUrl.split("/banners/");
@@ -8070,10 +8070,16 @@ function tokenize(str) {
 
       if (sb) {
         try {
-          await Promise.all([
-            sb.from("ad_banners").update({ sort_order: storeAds[idx].order }).eq("id", storeAds[idx].id),
-            sb.from("ad_banners").update({ sort_order: storeAds[targetIdx].order }).eq("id", storeAds[targetIdx].id)
-          ]);
+          const updates = [];
+          if (isNumericId(storeAds[idx].id)) {
+            updates.push(sb.from("ad_banners").update({ sort_order: storeAds[idx].order }).eq("id", Number(storeAds[idx].id)));
+          }
+          if (isNumericId(storeAds[targetIdx].id)) {
+            updates.push(sb.from("ad_banners").update({ sort_order: storeAds[targetIdx].order }).eq("id", Number(storeAds[targetIdx].id)));
+          }
+          if (updates.length > 0) {
+            await Promise.all(updates);
+          }
         } catch (e) {}
       }
     }
