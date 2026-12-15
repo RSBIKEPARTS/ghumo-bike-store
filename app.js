@@ -461,31 +461,60 @@ function getPartPhotos(item) {
         return;
       }
       try {
-        const { data, error } = await sb
-          .from("brand_categories")
+        // Query public.brands first (ordered by display_order)
+        let { data, error } = await sb
+          .from("brands")
           .select("*")
-          .order("sort_order", { ascending: true });
+          .order("display_order", { ascending: true });
+
+        // Fallback to brand_categories if brands table does not exist yet
+        if (error) {
+          const fallback = await sb
+            .from("brand_categories")
+            .select("*")
+            .order("sort_order", { ascending: true });
+          if (!fallback.error && Array.isArray(fallback.data) && fallback.data.length > 0) {
+            data = fallback.data;
+            error = null;
+          }
+        }
 
         if (!error && Array.isArray(data) && data.length > 0) {
           brandCategories = data.map(b => ({
             id: String(b.id),
             name: String(b.name || "").trim() || "Brand",
             logo_url: String(b.logo_url || ""),
-            sort_order: Number(b.sort_order) || 0,
+            display_order: Number(b.display_order ?? b.sort_order) || 0,
+            sort_order: Number(b.display_order ?? b.sort_order) || 0,
             is_published: b.is_published !== false,
             created_at: b.created_at || new Date().toISOString()
           }));
           saveBrandCategoriesCache(brandCategories);
-        } else {
-          if (!brandCategories || brandCategories.length === 0) {
+        } else if (!error && Array.isArray(data) && data.length === 0) {
+          // If public.brands exists in Supabase but has 0 rows, auto-seed default brands
+          try {
+            const seedRows = DEFAULT_BRAND_CATEGORIES.map(b => ({
+              id: b.id,
+              name: b.name,
+              logo_url: b.logo_url || "",
+              display_order: b.sort_order
+            }));
+            await sb.from("brands").upsert(seedRows);
+            brandCategories = seedRows.map(b => ({
+              ...b,
+              sort_order: b.display_order,
+              is_published: true
+            }));
+            saveBrandCategoriesCache(brandCategories);
+          } catch (seedErr) {
             brandCategories = loadBrandCategoriesCache();
           }
+        } else {
+          brandCategories = loadBrandCategoriesCache();
         }
       } catch (err) {
         console.warn("Brand categories fetch notice (using cache/default):", err);
-        if (!brandCategories || brandCategories.length === 0) {
-          brandCategories = loadBrandCategoriesCache();
-        }
+        brandCategories = loadBrandCategoriesCache();
       }
       renderBrandStrip();
       if (typeof renderAdminBrandCategories === "function") renderAdminBrandCategories();
@@ -599,7 +628,7 @@ function getPartPhotos(item) {
 
       const publishedBrands = (brandCategories || [])
         .filter(b => b.is_published !== false)
-        .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+        .sort((a, b) => (Number(a.display_order ?? a.sort_order) || 0) - (Number(b.display_order ?? b.sort_order) || 0));
 
       const brandsHtml = publishedBrands.map(b => {
         const isSelected = activeBrand === b.name;

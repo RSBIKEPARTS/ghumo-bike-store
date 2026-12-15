@@ -2728,11 +2728,21 @@ function isAuthorizedAdminSession(session) {
 
         if (sb) {
           try {
+            await sb.from("brands").upsert({
+              id: b.id,
+              name: b.name,
+              logo_url: b.logo_url,
+              display_order: Number(b.display_order ?? b.sort_order) || 0
+            });
+          } catch (err) {
+            console.warn("Supabase brands upsert error:", err);
+          }
+          try {
             await sb.from("brand_categories").upsert({
               id: b.id,
               name: b.name,
               logo_url: b.logo_url,
-              sort_order: Number(b.sort_order) || 0,
+              sort_order: Number(b.display_order ?? b.sort_order) || 0,
               is_published: b.is_published !== false
             });
           } catch (err) {}
@@ -2803,6 +2813,16 @@ function isAuthorizedAdminSession(session) {
         if (typeof saveBrandCategoriesCache === "function") saveBrandCategoriesCache(list);
 
         if (sb) {
+          try {
+            await sb.from("brands").upsert({
+              id: payload.id,
+              name: payload.name,
+              logo_url: payload.logo_url,
+              display_order: payload.sort_order
+            });
+          } catch (bErr) {
+            console.warn("Supabase brands upsert error:", bErr);
+          }
           try {
             const { error } = await sb.from("brand_categories").upsert({
               id: payload.id,
@@ -2877,24 +2897,40 @@ function isAuthorizedAdminSession(session) {
 
       if (sb) {
         try {
+          await sb.from("brands").delete().eq("id", brandId);
+        } catch (e) {}
+        try {
           await sb.from("brand_categories").delete().eq("id", brandId);
         } catch (e) {}
       }
     }
 
     function copyBrandCategoriesSql() {
-      const sql = `CREATE TABLE IF NOT EXISTS public.brand_categories (
+      const sql = `CREATE TABLE IF NOT EXISTS public.brands (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   logo_url TEXT,
-  sort_order INTEGER DEFAULT 0,
-  is_published BOOLEAN DEFAULT true,
+  display_order INTEGER DEFAULT 0,
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
-ALTER TABLE public.brand_categories ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Public read brand_categories" ON public.brand_categories FOR SELECT USING (true);
-CREATE POLICY "Admin manage brand_categories" ON public.brand_categories FOR ALL USING (true);`;
+ALTER TABLE public.brands ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Public read brands" ON public.brands FOR SELECT USING (true);
+CREATE POLICY "Public insert brands" ON public.brands FOR INSERT WITH CHECK (true);
+CREATE POLICY "Public update brands" ON public.brands FOR UPDATE USING (true);
+CREATE POLICY "Public delete brands" ON public.brands FOR DELETE USING (true);
+
+INSERT INTO public.brands (id, name, logo_url, display_order)
+VALUES
+  ('hero', 'Hero', '', 1),
+  ('honda', 'Honda', '', 2),
+  ('bajaj', 'Bajaj', '', 3),
+  ('tvs', 'TVS', '', 4),
+  ('yamaha', 'Yamaha', '', 5),
+  ('suzuki', 'Suzuki', '', 6),
+  ('royal-enfield', 'Royal Enfield', '', 7)
+ON CONFLICT (id) DO NOTHING;`;
 
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(sql).then(() => {
@@ -3113,26 +3149,39 @@ CREATE POLICY "Admin manage brand_categories" ON public.brand_categories FOR ALL
           <div class="border border-slate-800 rounded-xl overflow-hidden bg-black/30 text-xs">
             <button type="button" onclick="document.getElementById('brandSqlAccordion').classList.toggle('hidden')" class="w-full px-3 py-2 text-left flex items-center justify-between text-gray-400 hover:text-white font-bold cursor-pointer">
               <span class="flex items-center gap-1.5">
-                <span>📋</span> Supabase Table SQL Setup (brand_categories)
+                <span>📋</span> Supabase Table SQL Setup (brands)
               </span>
               <span class="text-[10px] text-amber-400">View / Copy SQL ▼</span>
             </button>
             <div id="brandSqlAccordion" class="hidden px-3 pb-3 pt-1 border-t border-slate-800 space-y-2">
               <p class="text-[11px] text-gray-400 leading-relaxed">
-                Run this in your <strong>Supabase SQL Editor</strong> if the table is not already provisioned:
+                Run this in your <strong>Supabase SQL Editor</strong> to store and sync brand logos across all devices:
               </p>
-              <pre class="bg-[#0b1120] border border-slate-800 text-emerald-400 font-mono text-[10px] p-2.5 rounded-lg overflow-x-auto select-all">CREATE TABLE IF NOT EXISTS public.brand_categories (
+              <pre class="bg-[#0b1120] border border-slate-800 text-emerald-400 font-mono text-[10px] p-2.5 rounded-lg overflow-x-auto select-all">CREATE TABLE IF NOT EXISTS public.brands (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   logo_url TEXT,
-  sort_order INTEGER DEFAULT 0,
-  is_published BOOLEAN DEFAULT true,
+  display_order INTEGER DEFAULT 0,
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
-ALTER TABLE public.brand_categories ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Public read brand_categories" ON public.brand_categories FOR SELECT USING (true);
-CREATE POLICY "Admin manage brand_categories" ON public.brand_categories FOR ALL USING (true);</pre>
+ALTER TABLE public.brands ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Public read brands" ON public.brands FOR SELECT USING (true);
+CREATE POLICY "Public insert brands" ON public.brands FOR INSERT WITH CHECK (true);
+CREATE POLICY "Public update brands" ON public.brands FOR UPDATE USING (true);
+CREATE POLICY "Public delete brands" ON public.brands FOR DELETE USING (true);
+
+INSERT INTO public.brands (id, name, logo_url, display_order)
+VALUES
+  ('hero', 'Hero', '', 1),
+  ('honda', 'Honda', '', 2),
+  ('bajaj', 'Bajaj', '', 3),
+  ('tvs', 'TVS', '', 4),
+  ('yamaha', 'Yamaha', '', 5),
+  ('suzuki', 'Suzuki', '', 6),
+  ('royal-enfield', 'Royal Enfield', '', 7)
+ON CONFLICT (id) DO NOTHING;</pre>
               <button type="button" onclick="copyBrandCategoriesSql()" class="bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-[11px] px-3 py-1.5 rounded-lg border border-slate-700 cursor-pointer flex items-center gap-1.5">
                 <span>📋</span> Copy SQL to Clipboard
               </button>
