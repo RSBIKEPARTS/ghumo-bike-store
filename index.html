@@ -166,6 +166,40 @@
       </div>
     </div>
   </div>
+  <script>
+    (function() {
+      try {
+        var raw = localStorage.getItem("gbs_store_ads_v1") || 
+                  localStorage.getItem("gbs_live_ads_v1") || 
+                  localStorage.getItem("gbs_preview_ads_v1");
+        if (!raw) return;
+        var ads = JSON.parse(raw);
+        if (!Array.isArray(ads) || !ads.length) return;
+        var activeAds = ads.filter(function(a) { return a && a.active === true; });
+        if (!activeAds.length) return;
+        var firstAd = activeAds[0];
+        if (!firstAd || !firstAd.mediaUrl) return;
+
+        var container = document.getElementById("homeAdCarouselContainer");
+        if (!container) return;
+
+        var isVideo = firstAd.type === "video";
+        var mediaHtml = isVideo
+          ? '<video class="w-full h-full object-cover pointer-events-none select-none" src="' + String(firstAd.mediaUrl).replace(/"/g, '&quot;') + '" autoplay muted playsinline loop></video>'
+          : '<img src="' + String(firstAd.mediaUrl).replace(/"/g, '&quot;') + '" alt="' + String(firstAd.headline || 'Store Ad').replace(/"/g, '&quot;') + '" class="w-full h-full object-cover pointer-events-none select-none" loading="eager" fetchpriority="high" />';
+
+        container.innerHTML = '<div class="w-full">' +
+          '<div id="adCarouselFrame" class="w-full aspect-video relative rounded-2xl overflow-hidden shadow-lg border border-white/10 bg-black select-none" style="aspect-ratio: 16 / 9;">' +
+            '<div id="adCarouselTrack" class="flex w-full h-full transition-transform duration-500 ease-out" style="transform: translateX(0%);">' +
+              '<div class="w-full h-full shrink-0 relative overflow-hidden flex items-center justify-center">' +
+                mediaHtml +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      } catch (e) {}
+    })();
+  </script>
 
   <!-- CATEGORY PILLS ROW -->
   <div id="categoryBar" class="max-w-xl mx-auto px-3 py-1 mb-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
