@@ -13,6 +13,17 @@
     * { font-family: system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-select { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    #customerProfileModal {
+      z-index: 55;
+    }
+    #customerProfileModal .prof-modal-card {
+      max-height: calc(100dvh - 140px);
+      max-height: calc(100vh - 140px);
+    }
+    #profMainView {
+      padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+      -webkit-overflow-scrolling: touch;
+    }
   </style>
 </head>
 <body class="bg-[#eaf1fb] text-slate-900">
@@ -731,11 +742,11 @@
   </div>
 
   <!-- CUSTOMER PROFILE MODAL / DRAWER (WHATSAPP PROFILE-STYLE) -->
-  <div id="customerProfileModal" onclick="if(event.target===this) closeCustomerProfileModal()" class="hidden fixed inset-0 z-40 bg-black/60 pt-[134px] pb-[74px] px-3 flex items-center justify-center">
-    <div class="bg-white rounded-2xl border border-blue-200/90 shadow-[0_14px_38px_rgba(30,64,175,0.28)] shadow-xl max-h-full w-full max-w-lg flex flex-col overflow-hidden">
+  <div id="customerProfileModal" onclick="if(event.target===this) closeCustomerProfileModal()" class="hidden fixed inset-0 z-[55] bg-black/60 px-3 py-4 flex items-center justify-center" style="z-index: 55;">
+    <div class="prof-modal-card bg-white rounded-2xl border border-blue-200/90 shadow-[0_14px_38px_rgba(30,64,175,0.28)] shadow-xl w-full max-w-lg flex flex-col overflow-hidden" style="max-height: calc(100dvh - 140px); max-height: calc(100vh - 140px);">
       
       <!-- MAIN E-COMMERCE PROFILE VIEW -->
-      <div id="profMainView" class="flex flex-col h-full overflow-y-auto overscroll-contain pt-4 pb-24 px-3.5 space-y-3 bg-slate-50/70">
+      <div id="profMainView" class="flex flex-col h-full overflow-y-auto overscroll-contain pt-4 px-3.5 space-y-3 bg-slate-50/70" style="padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); -webkit-overflow-scrolling: touch;">
         
         <!-- 1. TOP ACCOUNT HERO CARD -->
         <div class="relative bg-gradient-to-r from-slate-900 via-slate-850 to-slate-800 text-white rounded-2xl p-4 shadow-md border border-slate-700/60 h-auto">
@@ -949,7 +960,7 @@
           </div>
         </div>
         <!-- Scrollable Orders Container -->
-        <div id="profOrdersListContainer" class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3 bg-slate-50/60">
+        <div id="profOrdersListContainer" class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3 bg-slate-50/60" style="-webkit-overflow-scrolling: touch;">
         </div>
         <!-- Sub-Panel Footer -->
         <div class="shrink-0 border-t border-slate-100 p-3 bg-white flex items-center gap-2">
@@ -1024,7 +1035,7 @@
         </div>
 
         <!-- Scrollable Address Section -->
-        <div class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3 bg-slate-50/50">
+        <div class="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3 bg-slate-50/50" style="-webkit-overflow-scrolling: touch;">
           
           <!-- State A: View Address Card -->
           <div id="profAddrViewCard" class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-3">
