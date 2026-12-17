@@ -451,7 +451,7 @@ function getPartPhotos(item) {
       } catch (e) {}
     }
 
-    let brandCategories = loadBrandCategoriesCache();
+    var brandCategories = loadBrandCategoriesCache();
 
     async function loadBrandCategoriesFromSupabase() {
       if (!sb) {
@@ -666,6 +666,13 @@ function getPartPhotos(item) {
 
       strip.innerHTML = brandsHtml + moreHtml;
     }
+
+    // Immediately render cached brands from localStorage on page load
+    try {
+      if (typeof isAdmin === "undefined" || !isAdmin) {
+        renderBrandStrip();
+      }
+    } catch (e) {}
 
     function selectBrand(b) {
       if (activeBrand === b) {
@@ -6811,6 +6818,7 @@ function tokenize(str) {
     // ==========================================
     const PREVIEW_ADS_KEY = "gbs_preview_ads_v1";
     const LIVE_ADS_KEY = "gbs_live_ads_v1";
+    const UNIFIED_ADS_KEY = "gbs_store_ads_v1";
 
     // Clean initial fallback - live ads are fetched from Supabase table 'ad_banners'
     const DEFAULT_PREVIEW_ADS = [];
@@ -6826,32 +6834,39 @@ function tokenize(str) {
       return false;
     }
 
-    let storeAds = [];
-    let storeAdsLoaded = false;
-    let pendingDeleteAdId = null;
-    let currentAdIndex = 0;
-    let adCarouselTimer = null;
-    let isAdAddFormOpen = false;
-    let editingAdId = null;
-    let adFormMediaType = "image";
-    let adFormMediaUrl = "";
-    let adFormMediaDuration = 0;
-    let adFormShowPromoBanner = false;
-    let adFormHeadline = "";
-    let adFormTagline = "";
-    let adFormLinkedProductId = null;
-    let adFormActive = true;
-    let adSoundMuted = true;
-    let adCarouselTouchStartX = 0;
-    let adCarouselTouchStartY = 0;
-    let adCarouselRenderHash = "";
+    var storeAds = [];
+    var storeAdsLoaded = false;
+    var pendingDeleteAdId = null;
+    var currentAdIndex = 0;
+    var adCarouselTimer = null;
+    var isAdAddFormOpen = false;
+    var editingAdId = null;
+    var adFormMediaType = "image";
+    var adFormMediaUrl = "";
+    var adFormMediaDuration = 0;
+    var adFormShowPromoBanner = false;
+    var adFormHeadline = "";
+    var adFormTagline = "";
+    var adFormLinkedProductId = null;
+    var adFormActive = true;
+    var adSoundMuted = true;
+    var adCarouselTouchStartX = 0;
+    var adCarouselTouchStartY = 0;
+    var adCarouselRenderHash = "";
 
-    let isUploadingBannerMedia = false;
-    let bannerUploadStatusText = "";
-    let bannerUploadError = null;
-    let isSavingBanner = false;
-    let bannerSaveError = null;
-    let bannerSupabaseStatus = "";
+    var isUploadingBannerMedia = false;
+    var bannerUploadStatusText = "";
+    var bannerUploadError = null;
+    var isSavingBanner = false;
+    var bannerSaveError = null;
+    var bannerSupabaseStatus = "";
+
+    try {
+      storeAds = loadStoreAds();
+      storeAdsLoaded = true;
+    } catch (e) {
+      console.warn("Initial loadStoreAds notice:", e);
+    }
 
     function renderBicolorHeadline(text) {
       if (!text) return "";
@@ -6920,41 +6935,44 @@ function tokenize(str) {
     }
 
     function loadStoreAds() {
+      var result = [];
       try {
-        const isPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
-        const key = isPreview ? PREVIEW_ADS_KEY : LIVE_ADS_KEY;
-        const raw = localStorage.getItem(key);
-        if (raw !== null) {
-          const parsed = JSON.parse(raw);
+        var isPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
+        var primaryKey = isPreview ? PREVIEW_ADS_KEY : LIVE_ADS_KEY;
+        var secondaryKey = isPreview ? LIVE_ADS_KEY : PREVIEW_ADS_KEY;
+        var raw = localStorage.getItem(primaryKey) || 
+                  localStorage.getItem(secondaryKey) || 
+                  localStorage.getItem(UNIFIED_ADS_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const hasActive = parsed.some(a => a && a.active === true);
+            var hasActive = parsed.some(function(a) { return a && a.active === true; });
             if (hasActive) {
-              storeAds = parsed;
-              storeAdsLoaded = true;
-              return storeAds;
+              result = parsed;
             }
           }
         }
       } catch (e) {
         console.warn("Failed reading ads from localStorage:", e);
       }
-      storeAds = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_ADS));
-      storeAdsLoaded = true;
       try {
-        const isPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
-        const key = isPreview ? PREVIEW_ADS_KEY : LIVE_ADS_KEY;
-        localStorage.setItem(key, JSON.stringify(storeAds));
+        storeAds = result;
+        storeAdsLoaded = true;
       } catch (e) {}
-      return storeAds;
+      return result;
     }
 
     async function saveStoreAds(ads) {
       storeAds = Array.isArray(ads) ? ads : [];
       storeAdsLoaded = true;
-      const isPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
-      const key = isPreview ? PREVIEW_ADS_KEY : LIVE_ADS_KEY;
       try {
-        localStorage.setItem(key, JSON.stringify(storeAds));
+        const json = JSON.stringify(storeAds);
+        const isPreview = typeof isPreviewEnvironment === "function" && isPreviewEnvironment();
+        const key = isPreview ? PREVIEW_ADS_KEY : LIVE_ADS_KEY;
+        localStorage.setItem(key, json);
+        localStorage.setItem(LIVE_ADS_KEY, json);
+        localStorage.setItem(PREVIEW_ADS_KEY, json);
+        localStorage.setItem(UNIFIED_ADS_KEY, json);
       } catch (e) {
         console.warn("Error saving ads to localStorage:", e);
       }
@@ -7118,14 +7136,16 @@ function tokenize(str) {
         return;
       }
 
-      if (!storeAdsLoaded || !storeAds || storeAds.length === 0) {
-        loadStoreAds();
+      if (typeof storeAdsLoaded === "undefined" || !storeAdsLoaded || typeof storeAds === "undefined" || !storeAds || storeAds.length === 0) {
+        if (typeof loadStoreAds === "function") {
+          loadStoreAds();
+        }
       }
 
-      let activeAds = (storeAds || []).filter(a => a && a.active === true);
+      var currentAds = (typeof storeAds !== "undefined" && Array.isArray(storeAds)) ? storeAds : [];
+      let activeAds = currentAds.filter(a => a && a.active === true);
       if (!activeAds || activeAds.length === 0) {
-        storeAds = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_ADS));
-        activeAds = storeAds.filter(a => a && a.active === true);
+        activeAds = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_ADS));
       }
       if (!activeAds || activeAds.length === 0) {
         activeAds = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_ADS));
@@ -7138,7 +7158,26 @@ function tokenize(str) {
       }
 
       const activeAd = activeAds[currentAdIndex] || activeAds[0];
-      if (!activeAd) return;
+      if (!activeAd) {
+        // Only show placeholder on a brand-new device where localStorage has no cached banners yet
+        if (!document.getElementById("adCarouselFrame")) {
+          container.innerHTML = `
+            <div class="w-full">
+              <div id="adCarouselFrame" class="w-full aspect-video relative rounded-2xl overflow-hidden shadow-lg border border-white/10 bg-slate-900 select-none animate-pulse" style="aspect-ratio: 16 / 9;">
+                <div class="absolute inset-0 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 opacity-80"></div>
+                <div class="relative z-10 w-full h-full flex flex-col items-center justify-center gap-2 text-center px-4">
+                  <div class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-amber-400">
+                    <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                  </div>
+                  <div class="text-xs font-semibold text-gray-300">Loading Latest Store Deals...</div>
+                  <div class="text-[10px] text-gray-500 font-medium">Ghumo Bike Store Deals &amp; Offers</div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        return;
+      }
 
       if (adCarouselTimer) {
         clearTimeout(adCarouselTimer);
@@ -7234,6 +7273,13 @@ function tokenize(str) {
 
       syncAdVideosPlayback(activeAds);
     }
+
+    // Immediately render cached ads from localStorage on initial script execution
+    try {
+      if (typeof isAdmin === "undefined" || !isAdmin) {
+        renderHomeAdCarousel();
+      }
+    } catch (e) {}
 
     function nextAdSlide(event) {
       if (event) {
@@ -8164,5 +8210,8 @@ function tokenize(str) {
     // Initialize Unique Customer ID on boot
     getCustomerProfile();
 
-    // Load Brand Categories on boot
+    // Instant render cached Brand Categories on boot before background Supabase sync
+    if (typeof isAdmin === "undefined" || !isAdmin) {
+      renderBrandStrip();
+    }
     loadBrandCategoriesFromSupabase();
